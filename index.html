@@ -3,24 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Team Hover</title>
+  <title>Laser Transmitter Motion Control</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a></p>
+<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a> | <a href="code.html">Code walkthrough</a></p>
 
-<h1>Team Hover</h1>
+<h1>Laser Transmitter Motion Control</h1>
 
-<p>We put a small fan on the end of a pivoting arm and programmed a Raspberry Pi Pico to hold the arm at an angle we choose.</p>
+<p>We wrote a Python program that runs on an NVIDIA Jetson Orin NX and controls the transmitter of a 1550 nm laser power-beaming system from one window. It aims a two-axis motorized mount, drives a motorized linear stage, and reads a tilt sensor, two RTK GNSS receivers and the laser.</p>
 
 <ul>
-  <li><b>Goal:</b> make the arm lift itself to 45 degrees and hover there.</li>
-  <li><b>What we achieved:</b> the arm lifts itself and hovers a few degrees below 45 degrees.</li>
+  <li><b>Goal:</b> one window that safely controls every moving part and sensor on the transmitter, levels it and points it at a target's GPS coordinates on its own, and never turns the laser on by itself.</li>
+  <li><b>What we achieved:</b> on the real hardware, the program has jogged the mount and sent it to positions, read live tilt, leveled the transmitter automatically, held an RTK FIXED heading from the two-antenna baseline, pointed the transmitter at a target's coordinates, read the laser's status, and zeroed and moved the stage. What's left is running the newest version's automatic stage zero and selectable travel limit on the stage itself.</li>
 </ul>
 
-<!-- To add a photo, upload it to the media folder and put its name in src. -->
-<img src="media/rig.jpg" alt="The end of the arm, with a small motor and a red propeller." width="470">
+<!-- To add a photo of the transmitter on its tripod, upload it to the media folder and add an <img> line here. -->
+<img src="media/unified.png" alt="The program's window: a connections panel for the mount, stage, tilt sensor, two GNSS receivers and laser, above the Unified Control tab with its emission warning, STOP button and leveling controls." width="680">
+<p class="caption">The Unified Control tab, with no hardware connected.</p>
+
+<p>The transmitter is part of a Penn Senior Design project at the GRASP Lab, advised by Prof. Pratik Chaudhari, with optics sponsored by Edmund Optics. Some tracking and optical details are left out of this site while a patent application is prepared.</p>
 
 </body>
 </html>

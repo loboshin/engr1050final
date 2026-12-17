@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Laser Transmitter Motion Control: Code walkthrough</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--panel:#24162b;--ink:#ffffff;--soft:#d9cfe0;--rose:#ff8fa3;--dusk:#8f7aa8;--lav:#d6bdf5;--code:#120a16;--line:rgba(255,255,255,.13)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;line-height:1.1;margin:0;color:var(--ink)}
+h1{font-weight:300;font-size:clamp(36px,4.6vw,54px)}
+h2{font-weight:300;font-size:clamp(30px,3.8vw,44px);margin-bottom:14px}
+h3{font-weight:500;font-size:21px;margin-bottom:10px}
+p{margin:0 0 12px;max-width:70ch;color:var(--soft)}
+li{color:var(--soft)}
+a{color:var(--rose)}
+code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em;color:#fff;overflow-wrap:anywhere}
+img{max-width:100%;height:auto;display:block}
+.band{padding-block:clamp(40px,5vw,76px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.alt{background:var(--panel)}
+.wrap{max-width:1240px;margin:0 auto}
+.sub{margin-top:clamp(36px,4vw,56px)}
+.kicker{font-size:14px;color:var(--dusk);margin:-4px 0 16px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(22px,3vw,44px)}
+.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(22px,3vw,44px);align-items:start}
+@media(max-width:900px){.two,.split{grid-template-columns:minmax(0,1fr)}}
+:focus-visible{outline:2px solid var(--rose);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;justify-content:space-between}
+.brand{font:500 17px "Inter Tight",Inter,sans-serif;color:var(--ink);text-decoration:none;padding-block:10px}
+.scroll{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.scroll a{flex:none;color:var(--soft);text-decoration:none;padding:10px 11px;border-radius:8px;font-size:15px}
+.scroll a:hover{color:var(--ink);background:var(--panel)}
+@media(min-width:900px){.top{position:sticky;top:0;z-index:5;background:rgba(26,15,31,.95)}}
+</style>
+<header class="top band" style="padding-block:4px">
+  <div class="wrap">
+    <a class="brand" href="index.html">← Back to the project site</a>
+    <nav class="scroll" aria-label="Sections">
+      <a href="#devices">Devices</a><a href="#structure">Structure</a><a href="#threads">Threads</a><a href="#drivers">Drivers</a><a href="#loops">Control loops</a><a href="#safety">Safety</a><a href="#screens">Screens</a><a href="#testing">Tests</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+.lede{font-size:18px;margin-top:18px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;margin-top:10px;border-radius:10px;background:var(--rose);color:#1a0f1f;font-weight:600;text-decoration:none}
+.btn:hover{background:#ffa8b8}
+.win{border-radius:12px;overflow:hidden;background:#d9d9d9;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.win .bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#3a2c42;color:#efe6f3;font-size:13px}
+.win .bar i{flex:none;width:11px;height:11px;border-radius:50%;background:var(--dusk);display:inline-block}
+.win .bar i:first-child{background:var(--rose)}
+.win .bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cap{font-size:13px;color:var(--dusk);margin-top:10px}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="top">
+  <div class="wrap hero">
+    <div>
+      <h1>Motion control software for a laser power transmitter</h1>
+      <p class="lede">A Python and Tkinter program on an NVIDIA Jetson Orin NX. From one window it aims the transmitter's two-axis mount, drives its motorized linear stage, and reads its inclinometer, two RTK GNSS receivers and 1550 nm laser.</p>
+      <p>This page walks through the code itself: how it's organized, how its threads cooperate, how each device protocol is implemented, the leveling and pointing loops, and how it's tested.</p>
+      <a class="btn" href="#structure">Read the walkthrough</a>
+    </div>
+    <figure style="margin:0">
+      <div class="win">
+        <div class="bar"><i></i><i></i><i></i><span>Jetson Motion Control · Unified Control tab</span></div>
+        <img src="media/unified.png" width="1280" height="900" alt="Screenshot of the GUI: a connections panel for the mount, stage, inclinometer, two GNSS receivers and laser, above the Unified Control tab with its emission warning, STOP button and guarded leveling controls">
+      </div>
+      <figcaption class="cap">Real screenshots of version 25, running with no hardware connected.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--dusk);padding:10px 16px 10px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:13px 16px 13px 0;border-bottom:1px solid var(--line);vertical-align:top;color:var(--soft)}
+.stack td:first-child{color:var(--ink);font-weight:600;width:22%}
+table.mini{font-size:14px;margin:6px 0 18px}
+table.mini td,table.mini th{padding:8px 14px 8px 0}
+table.mini td:first-child{white-space:nowrap}
+table.files td:first-child{width:30%}
+@media(max-width:760px){
+  .stack thead{display:none}
+  .stack,.stack tbody,.stack tr,.stack td{display:block;width:auto!important}
+  .stack tr{padding-block:12px;border-bottom:1px solid var(--line)}
+  .stack td{border:0;padding:3px 0}
+  .stack td:first-child{font-size:17px;padding-bottom:6px}
+  .stack td:not(:first-child)::before{content:attr(data-l);display:block;font-size:13px;color:var(--dusk)}
+  table.mini td:first-child{white-space:normal}
+}
+</style>
+<section class="band alt" id="devices">
+  <div class="wrap">
+    <h2>Six devices, one window</h2>
+    <p>Each device has its own driver class that owns its serial port, so a device that stops answering can't hold up the others.</p>
+    <table class="stack">
+      <thead><tr><th>Device</th><th>Link</th><th>Protocol</th><th>What the GUI does with it</th></tr></thead>
+      <tbody>
+        <tr><td>iOptron HAZ31 two-axis mount</td><td data-l="Link">USB, through the Go2Nova 8409 hand controller</td><td data-l="Protocol">iOptron Special Mode ASCII commands</td><td data-l="What the GUI does">Press-and-hold jog, rates on both axes, go-to, sync and stop</td></tr>
+        <tr><td>Motorized linear stage on a FASTECH Ezi-SERVO Plus-R drive</td><td data-l="Link">RS-485, through an FTDI USB adapter</td><td data-l="Protocol">FASTECH Ver6 binary frames with CRC-16 and 0xAA byte stuffing</td><td data-l="What the GUI does">Find zero, set a travel limit, move in millimeters, stop</td></tr>
+        <tr><td>DigiPas DWL4500XY inclinometer</td><td data-l="Link">RS-422, through an FTDI cable</td><td data-l="Protocol">12-byte dual-axis frames, CRC-checked</td><td data-l="What the GUI does">Live X and Y tilt, a level view and error counts</td></tr>
+        <tr><td>Two u-blox ZED-F9P GNSS receivers</td><td data-l="Link">USB</td><td data-l="Protocol">NMEA, UBX and RTCM 3, split out of one mixed stream</td><td data-l="What the GUI does">Fixes, positions and the moving-base RTK baseline, with corrections relayed from the rear receiver to the front</td></tr>
+        <tr><td>Agiltron 1550 nm laser</td><td data-l="Link">USB UART, through FTDI</td><td data-l="Protocol">Agiltron UART V1.2 packets with checksum</td><td data-l="What the GUI does">Reads status; power and emission change only by hand, behind confirmations</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<style>
+.ord{margin:0;padding-left:22px}
+.ord li{margin-bottom:8px}
+.ord li::marker{color:var(--rose)}
+dl.groups{margin:0}
+dl.groups dt{color:var(--ink);font-weight:600;margin-top:12px}
+dl.groups dt:first-child{margin-top:0}
+dl.groups dd{margin:2px 0 0;color:var(--soft)}
+</style>
+<section class="band" id="structure">
+  <div class="wrap">
+    <h2>How the program is organized</h2>
+    <p>Five Python files. The device drivers are plain Python classes with no Tk code in them; the window lives in one class that calls the drivers from worker threads.</p>
+    <table class="files">
+      <thead><tr><th>File</th><th>What's in it</th></tr></thead>
+      <tbody>
+        <tr><td><code>jetson_dual_motion_gui.py</code></td><td>The application and its entry point: utilities, five device drivers, the mixed GNSS stream parser, port auto-detection and the <code>MotionGUI</code> window class.</td></tr>
+        <tr><td><code>agiltron_laser.py</code></td><td>The laser's UART V1.2 packet builder and reply parser, status and settings decoders, and the <code>AgiltronLaser</code> driver.</td></tr>
+        <tr><td><code>transmitter_geometry.py</code></td><td>Antenna geometry: rotates the GNSS antennas' mounting offsets by the measured pitch and shifts positions across the Earth's surface.</td></tr>
+        <tr><td><code>test_transmitter_geometry.py</code></td><td>Four <code>unittest</code> cases for the geometry module.</td></tr>
+        <tr><td><code>laser_protocol_self_test.py</code></td><td>Offline checks of the laser packets against the vendor's examples. No serial port needed.</td></tr>
+        <tr><td><code>run_gui.sh</code>, <code>install_ubuntu.sh</code></td><td>Launches the GUI; installs python3-tk, pip and pyserial.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub">
+      <h3>Inside jetson_dual_motion_gui.py</h3>
+      <p>The file is split into sections by banner comments. Every driver comes before the window class, and none of them imports Tk.</p>
+      <table class="mini">
+        <thead><tr><th>Lines</th><th>Section</th><th>What it holds</th></tr></thead>
+        <tbody>
+          <tr><td>1–33</td><td>Shebang and docstring</td><td>What the program controls and the safety rules it follows</td></tr>
+          <tr><td>35–65</td><td>Imports</td><td>Standard library only (<code>tkinter</code>, <code>threading</code>, <code>concurrent.futures</code>, <code>queue</code>, <code>struct</code>, <code>json</code> and others) plus pyserial and the two local modules</td></tr>
+          <tr><td>67–142</td><td>Utilities</td><td><code>clamp()</code>, 32-bit wrapping, safe number parsing, NMEA latitude, longitude, time and date conversion</td></tr>
+          <tr><td>143–455</td><td><code>HAZ31</code></td><td>Mount driver</td></tr>
+          <tr><td>456–1242</td><td><code>crc16_ibm</code>, <code>stuff_aa</code>, <code>FastechReply</code>, <code>EziServoV6</code></td><td>Stage driver</td></tr>
+          <tr><td>1243–1499</td><td><code>DigiPasDWL4500XY</code></td><td>Inclinometer driver</td></tr>
+          <tr><td>1500–1614</td><td><code>ubx_packet</code>, <code>cfg_valset_ram</code>, <code>crc24q</code>, <code>rtcm_type</code>, <code>GNSSMixedParser</code>, <code>standalone_horizontal_vector</code></td><td>u-blox and RTCM framing</td></tr>
+          <tr><td>1615–2041</td><td><code>ZEDF9P</code></td><td>GNSS receiver driver</td></tr>
+          <tr><td>2042–2176</td><td>Port constants, <code>preferred_*_port()</code>, <code>ScrollableFrame</code></td><td>Port auto-detection and a scrollable container for long tabs</td></tr>
+          <tr><td>2177–5333</td><td><code>MotionGUI(tk.Tk)</code></td><td>The window, in 120 methods</td></tr>
+          <tr><td>5336–5338</td><td>Entry point</td><td><code>MotionGUI().mainloop()</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sub two">
+      <div>
+        <h3>How MotionGUI starts</h3>
+        <ol class="ord">
+          <li>Sets the window title, a 1280 × 900 size and a 1000 × 700 minimum.</li>
+          <li>Creates the six driver objects: <code>HAZ31</code>, <code>EziServoV6</code>, <code>DigiPasDWL4500XY</code>, two <code>ZEDF9P</code> (front and rear) and <code>AgiltronLaser</code>.</li>
+          <li>Creates six single-worker executors and the results queue, <code>uiq</code>.</li>
+          <li><code>_make_vars()</code> creates the Tk variables and <code>_load_settings()</code> fills in saved preferences.</li>
+          <li><code>_build_ui()</code> builds the connections panel, the seven tabs and the log pane, and <code>refresh_ports()</code> fills the port lists.</li>
+          <li>Starts four timers and routes the window's close button to <code>_on_close()</code>.</li>
+        </ol>
+      </div>
+      <div>
+        <h3>What the 120 methods do</h3>
+        <dl class="groups">
+          <dt>Build the window</dt><dd><code>_build_ui()</code>, then one builder per tab, from <code>_build_unified_tab()</code> to <code>_build_laser_tab()</code>.</dd>
+          <dt>Hand jobs to devices</dt><dd><code>_haz_action()</code>, <code>_stage_action()</code>, <code>_digipas_action()</code>, <code>_gps_action()</code>, <code>_gps_rear_action()</code> and <code>_laser_action()</code>, each a one-line call to <code>_submit()</code> with that device's executor.</dd>
+          <dt>Show results</dt><dd><code>_update_haz_snapshot()</code> and the other update callbacks, plus the <code>_refresh_digipas_live()</code> and <code>_refresh_gps_live()</code> timers.</dd>
+          <dt>Unified control</dt><dd><code>_unified_sensors()</code>, <code>_unified_corrected_origin()</code>, <code>_unified_geometry_values()</code>, <code>_unified_level_worker()</code>, <code>_unified_point_worker()</code>, <code>_unified_stop()</code> and their helpers.</dd>
+          <dt>RTK</dt><dd><code>_start_rtcm_bridge()</code> and <code>_stop_rtcm_bridge()</code> for the correction relay; <code>_start_rtk_logging()</code> and <code>_stop_rtk_logging()</code> write a CSV to ~/Downloads.</dd>
+          <dt>Lifecycle</dt><dd><code>_load_settings()</code>, <code>_save_settings()</code>, <code>refresh_ports()</code>, <code>_poll_devices()</code> and <code>_on_close()</code>.</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3>Finding the ports</h3>
+      <p><code>serial_port_choices()</code> lists the stable <code>/dev/serial/by-id</code> names first, then raw tty devices. Each device has a preferred-port function. The mount, stage and inclinometer use their <code>by-id</code> link when it exists; otherwise they match the USB vendor and product ID (Prolific 067B:23D3 for the mount's hand controller, FTDI 0403:6001 for the stage and inclinometer adapters) and then the adapter's serial number or description. The two GNSS receivers are identical, so their <code>by-id</code> names collide; they're told apart by physical USB path under <code>/dev/serial/by-path</code>. <code>pl2303_driver_status()</code> checks <code>/sys/module/pl2303</code> to report whether the Prolific driver the mount needs is loaded.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.flow{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr) 36px minmax(0,1fr) 36px minmax(0,1fr);margin-top:24px;align-items:stretch}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.step.main{border-color:var(--rose)}
+.step p{font-size:15px;margin:0}
+.step .who{display:block;font-size:13px;color:var(--dusk);margin-bottom:6px}
+.arr{display:flex;align-items:center;justify-content:center;color:var(--rose)}
+.arr svg{width:22px;height:22px}
+@media(max-width:900px){.flow{grid-template-columns:minmax(0,1fr)}.arr{height:34px}.arr svg{transform:rotate(90deg)}}
+.facts{list-style:none;margin:0;padding:0}
+.facts li{padding:10px 0;border-bottom:1px solid var(--line)}
+.facts li:first-child{padding-top:0}
+.facts b{color:var(--ink);font-weight:600}
+.facts.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:44px}
+.facts.cols li,.facts.cols li:first-child{padding:12px 0}
+@media(max-width:900px){.facts.cols{grid-template-columns:minmax(0,1fr)}}
+.snip{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(22px,3vw,44px);padding-top:clamp(32px,4vw,52px);align-items:start}
+@media(max-width:900px){.snip{grid-template-columns:minmax(0,1fr)}}
+.codebox{background:var(--code);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:18px}
+.cttl{font-size:14px;font-weight:600;color:var(--ink);margin:0 0 8px}
+.cbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-bottom:1px solid var(--line);font-size:13px;color:#a593bd}
+.copy{flex:none;font:600 14px Inter,sans-serif;color:var(--ink);background:#3a2c42;border:0;border-radius:8px;min-height:44px;padding:0 16px;cursor:pointer}
+.copy:hover{background:#4a3955}
+pre{margin:0;padding:16px;overflow-x:auto;font:13px/1.6 "JetBrains Mono",ui-monospace,Menlo,monospace;color:#efe6f3;tab-size:4}
+pre code{font-size:inherit;color:inherit;overflow-wrap:normal}
+pre .k{color:#ff8fa3}
+pre .f{color:#ffffff;font-weight:600}
+pre .s{color:#d6bdf5}
+pre .n{color:#ffc7a6}
+pre .c{color:#a593bd;font-style:italic}
+</style>
+<section class="band alt" id="threads">
+  <div class="wrap">
+    <h2>Threads, locks and timers</h2>
+    <p>The Tk main thread owns the window. Anything that waits on hardware runs on another thread and reports back through a queue. Here is what happens when the operator presses a jog button.</p>
+    <div class="flow">
+      <div class="step main"><span class="who">Tk main thread</span><h3>Press</h3><p>The button's press handler reads the jog speed and calls <code>_haz_action()</code>, which hands <code>HAZ31.set_rate</code> to the mount's executor and returns at once.</p></div>
+      <div class="arr" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+      <div class="step"><span class="who">Mount worker thread</span><h3>Send</h3><p>The mount's single worker runs <code>set_rate()</code>. The driver holds its lock while it writes the command and reads the reply, so nothing else can interleave on that port.</p></div>
+      <div class="arr" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+      <div class="step"><span class="who">Results queue</span><h3>Report</h3><p>When the job ends, <code>done()</code> puts <code>("ok", label, result, callback)</code> on the queue, or <code>("err", …)</code> if it raised.</p></div>
+      <div class="arr" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h15M13 6l6 6-6 6"/></svg></div>
+      <div class="step main"><span class="who">Tk main thread</span><h3>Update</h3><p>Within 100 ms, <code>_process_ui_queue()</code> takes the result and logs it or runs its callback. Releasing the button sends <code>stop_axis</code> the same way.</p></div>
+    </div>
+
+    <div class="sub">
+      <div>
+        <h3>Every thread in the program</h3>
+        <table class="stack">
+          <thead><tr><th>Thread</th><th>Started by</th><th>Runs</th></tr></thead>
+          <tbody>
+            <tr><td>Tk main thread</td><td data-l="Started by"><code>mainloop()</code></td><td data-l="Runs">Widgets, button handlers, the four timers and every result callback</td></tr>
+            <tr><td><code>haz</code>, <code>stage</code>, <code>digipas</code>, <code>gps</code>, <code>gps_rear</code>, <code>laser</code></td><td data-l="Started by"><code>ThreadPoolExecutor(max_workers=1)</code>, named by <code>thread_name_prefix</code></td><td data-l="Runs">Every command for that one device, in the order it was submitted</td></tr>
+            <tr><td><code>digipas-reader</code></td><td data-l="Started by"><code>DigiPasDWL4500XY.connect()</code></td><td data-l="Runs">Reads the 12-byte frame stream and keeps the latest angles</td></tr>
+            <tr><td><code>gps-reader</code>, one per receiver</td><td data-l="Started by"><code>ZEDF9P.connect()</code></td><td data-l="Runs">Polls NAV-PVT once a second, parses NMEA and UBX, and hands RTCM frames to the relay</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="sub">
+        <h3>Locks and events</h3>
+        <ul class="facts cols">
+          <li><b><code>lock</code> (RLock) in <code>HAZ31</code>, <code>EziServoV6</code> and <code>AgiltronLaser</code>.</b> One serial transaction at a time, from write to reply. It's re-entrant because methods like <code>snapshot()</code> hold the lock while calling methods that take it again.</li>
+          <li><b><code>io_lock</code> (RLock) and <code>data_lock</code> (Lock) in the streaming drivers.</b> <code>io_lock</code> guards writes and connect/disconnect; <code>data_lock</code> guards the latest-reading dictionary the reader thread fills. <code>latest_snapshot()</code> hands out a copy, never the live dictionary.</li>
+          <li><b><code>rtcm_bridge_lock</code>.</b> Guards the relay counters, which the rear receiver's reader thread writes and the GUI reads.</li>
+          <li><b>Events.</b> <code>stop_event</code> ends a reader thread; <code>ack_event</code> lets <code>configure_ram()</code> wait for an ACK that arrives on the reader thread; <code>unified_stop_event</code> is STOP for the leveling and pointing loops; <code>seek_cancel</code> cancels the stage's zero search.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="snip">
+      <div>
+        <h3>One queue back to the window</h3>
+        <p>Every device gets its own single-worker thread pool. <code>_submit()</code> hands the job to that pool and attaches <code>done()</code>, which runs on the worker when the job ends and only puts a tuple on the queue.</p>
+        <p>The Tk main loop empties the queue every 100 ms and runs the callbacks there, on the main thread. If a laser command fails, the same loop marks the optical state as unknown and clears the laser's ready flag.</p>
+      </div>
+      <div><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 3840–3876</span><button type="button" class="copy" data-for="c1">Copy</button></div><pre tabindex="0"><code id="c1"><span class="k">def</span> <span class="f">_submit</span>(self, executor, label: str, func: Callable, callback: Optional[Callable] = <span class="k">None</span>, *args):
+    future = executor.submit(func, *args)
+
+    <span class="k">def</span> <span class="f">done</span>(f):
+        <span class="k">try</span>:
+            result = f.result()
+            self.uiq.put((<span class="s">&quot;ok&quot;</span>, label, result, callback))
+        <span class="k">except</span> Exception <span class="k">as</span> exc:
+            self.uiq.put((<span class="s">&quot;err&quot;</span>, label, exc, callback))
+
+    future.add_done_callback(done)
+    <span class="k">return</span> future
+
+<span class="k">def</span> <span class="f">_process_ui_queue</span>(self) -&gt; <span class="k">None</span>:
+    <span class="k">try</span>:
+        <span class="k">while</span> <span class="k">True</span>:
+            kind, label, payload, callback = self.uiq.get_nowait()
+            <span class="k">if</span> kind == <span class="s">&quot;ok&quot;</span>:
+                <span class="k">if</span> callback:
+                    <span class="k">try</span>:
+                        callback(payload)
+                    <span class="k">except</span> Exception <span class="k">as</span> exc:
+                        self._log(<span class="s">f&quot;</span><span class="s">UI callback error after </span>{label}<span class="s">: </span>{exc}<span class="s">&quot;</span>)
+                <span class="k">else</span>:
+                    self._log(<span class="s">f&quot;</span>{label}<span class="s">: OK</span><span class="s">&quot;</span>)
+            <span class="k">else</span>:
+                self._log(<span class="s">f&quot;</span>{label}<span class="s">: ERROR — </span>{payload}<span class="s">&quot;</span>)
+                <span class="k">if</span> label.startswith(<span class="s">&quot;Laser&quot;</span>) <span class="k">or</span> label.startswith(<span class="s">&quot;Manual laser&quot;</span>) <span class="k">or</span> label.startswith(<span class="s">&quot;Read laser&quot;</span>):
+                    self.laser_poll_pending = <span class="k">False</span>
+                    <span class="k">if</span> self.laser.connected:
+                        self.laser_conn.set(<span class="s">&quot;UART command failed — OPTICAL STATE UNKNOWN&quot;</span>)
+                    <span class="k">else</span>:
+                        self.laser_conn.set(<span class="s">&quot;Disconnected / command failed — optical state unknown&quot;</span>)
+                    self.laser_safety_ready.set(<span class="k">False</span>)
+    <span class="k">except</span> queue.Empty:
+        <span class="k">pass</span>
+    self.after(<span class="n">100</span>, self._process_ui_queue)</code></pre></div></div>
+    </div>
+
+    <div class="snip">
+      <div>
+        <h3>Four timers</h3>
+        <ul class="facts">
+          <li><b>100 ms.</b> <code>_process_ui_queue()</code> drains the results queue.</li>
+          <li><b>250 ms.</b> <code>_refresh_gps_live()</code> redraws the GNSS readouts, the baseline vector and the Unified tab's status.</li>
+          <li><b>500 ms.</b> <code>_refresh_digipas_live()</code> updates the tilt display, matching the inclinometer's roughly 2 Hz response.</li>
+          <li><b>1 s.</b> <code>_poll_devices()</code> queues a status read for the mount, stage and laser if they're connected. The first poll fires at 900 ms.</li>
+        </ul>
+        <p style="margin-top:14px">A poll is queued only if the previous one has come back. If it fails, the pending flag is cleared by posting a small callback to the queue, so even that flag only changes on the main thread.</p>
+      </div>
+      <div><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 5259–5298, excerpt</span><button type="button" class="copy" data-for="c2">Copy</button></div><pre tabindex="0"><code id="c2"><span class="k">def</span> <span class="f">_poll_devices</span>(self) -&gt; <span class="k">None</span>:
+    <span class="k">if</span> self.haz.connected <span class="k">and</span> <span class="k">not</span> self.haz_poll_pending:
+        self.haz_poll_pending = <span class="k">True</span>
+
+        <span class="k">def</span> <span class="f">haz_done</span>(snap):
+            self._update_haz_snapshot(snap)
+
+        fut = self._haz_action(<span class="s">&quot;HAZ poll&quot;</span>, self.haz.snapshot, haz_done)
+
+        <span class="k">def</span> <span class="f">reset_on_error</span>(f):
+            <span class="k">if</span> f.exception() <span class="k">is</span> <span class="k">not</span> <span class="k">None</span>:
+                self.uiq.put((<span class="s">&quot;ok&quot;</span>, <span class="s">&quot;HAZ poll reset&quot;</span>, <span class="k">None</span>, <span class="k">lambda</span> _x: setattr(self, <span class="s">&quot;haz_poll_pending&quot;</span>, <span class="k">False</span>)))
+
+        fut.add_done_callback(reset_on_error)
+
+    <span class="c"># … the stage and laser are polled the same way</span>
+
+    self.after(<span class="n">1000</span>, self._poll_devices)</code></pre></div></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin-top:24px;scrollbar-width:thin}
+.tabs button{flex:none;font:600 15px Inter,sans-serif;color:var(--soft);background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:0 16px;min-height:48px;cursor:pointer}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--rose)}
+.panel{padding-top:28px}
+.panel[hidden]{display:none}
+.frame{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.frame .b{flex:0 0 auto;min-width:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:9px 10px 7px;border:1px solid var(--line);border-radius:8px;background:var(--code)}
+.frame .b code{font-size:14px;white-space:nowrap}
+.frame .b small{display:block;font-size:12px;line-height:1.3;color:var(--soft);margin-top:3px}
+.frame .h{border-color:var(--rose)}
+.frame .c{border-color:var(--lav)}
+.frame .w{flex:1 1 100px;max-width:300px}
+.flabel{font-size:14px;font-weight:600;color:var(--ink);margin:12px 0 6px}
+.frames3,.frames2{display:grid;gap:4px;margin-bottom:4px}
+.frames3>div,.frames2>div{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:12px}
+.frames3 .flabel,.frames2 .flabel{margin:0}
+@media(max-width:640px){.frames3>div,.frames2>div{grid-template-columns:minmax(0,1fr);gap:2px}.frames3 .flabel,.frames2 .flabel{margin-top:10px}}
+.fcap{font-size:14px;color:var(--dusk);margin:0 0 16px}
+.example{border-left:2px solid var(--rose);padding:4px 0 4px 14px;margin:6px 0 16px}
+</style>
+<section class="band" id="drivers">
+  <div class="wrap">
+    <h2>One driver per device</h2>
+    <p>Each driver is a class with <code>connect()</code>, <code>disconnect()</code> and the device's commands. None of them touches the window; the GUI calls them through the executors.</p>
+    <div class="tabs" role="tablist" aria-label="Device drivers">
+      <button type="button" role="tab" id="t-mount" aria-controls="p-mount" aria-selected="true">Mount</button>
+      <button type="button" role="tab" id="t-stage" aria-controls="p-stage" aria-selected="false" tabindex="-1">Stage</button>
+      <button type="button" role="tab" id="t-incl" aria-controls="p-incl" aria-selected="false" tabindex="-1">Inclinometer</button>
+      <button type="button" role="tab" id="t-gnss" aria-controls="p-gnss" aria-selected="false" tabindex="-1">GNSS</button>
+      <button type="button" role="tab" id="t-laser" aria-controls="p-laser" aria-selected="false" tabindex="-1">Laser</button>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-mount" aria-labelledby="t-mount" tabindex="0">
+      <h3>iOptron HAZ31 mount</h3>
+      <p class="kicker">Special Mode ASCII commands · 115,200 baud · <code>HAZ31</code>, lines 143–455</p>
+      <div class="split">
+        <div>
+          <p>Every command is plain ASCII that starts with <code>:</code> and ends with <code>#</code>. Angles are integers in hundredths of an arcsecond, 360,000 per degree. Positions go out as a sign and 9 digits; rates as a sign and 7 digits in the same unit per second, capped at 8°/s.</p>
+          <p><code>_query()</code> holds the driver's lock, clears the input buffer, writes the command and collects the reply until 35 ms of silence or a 0.40 s deadline. Set, go-to and sync commands count as accepted only if the reply starts with <code>1</code>.</p>
+          <p>Motion commands call <code>_ensure_special_mode()</code> first. <code>:MountInfo#</code> answers 8035 in Special Mode and 0035 in regular mode. Switching sends <code>:ZZZ#</code> and waits for two matching answers in a row, because the first answer after a switch can be a transient 0021.</p>
+          <p><code>goto_both()</code> checks both targets before sending <code>:T0…#</code> and then <code>:T1…#</code>. If the second is rejected, it zeroes both rates and raises.</p>
+          <table class="mini">
+            <thead><tr><th>Command</th><th>Does</th></tr></thead>
+            <tbody>
+              <tr><td><code>:MountInfo#</code></td><td>Mode check (8035 or 0035)</td></tr>
+              <tr><td><code>:ZZZ#</code></td><td>Toggle Special Mode</td></tr>
+              <tr><td><code>:P2#</code></td><td>Read both positions</td></tr>
+              <tr><td><code>:Q0#</code>, <code>:Q1#</code></td><td>Read one axis's rate</td></tr>
+              <tr><td><code>:M0±nnnnnnn#</code>, <code>:M1…#</code></td><td>Set one axis's rate; 0 stops it</td></tr>
+              <tr><td><code>:M2±nnnnnnn±nnnnnnn#</code></td><td>Set both rates in one frame</td></tr>
+              <tr><td><code>:T0±nnnnnnnnn#</code>, <code>:T1…#</code></td><td>Go to a position</td></tr>
+              <tr><td><code>:S0±nnnnnnnnn#</code>, <code>:S1…#</code></td><td>Sync an axis to a position</td></tr>
+            </tbody>
+          </table>
+          <p class="example">Jogging axis 0 at +0.25°/s sends <code>:M0+0090000#</code>, since 0.25 × 360,000 = 90,000.</p>
+        </div>
+        <div><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 229–380, excerpt</span><button type="button" class="copy" data-for="c3">Copy</button></div><pre tabindex="0"><code id="c3"><span class="k">def</span> <span class="f">_query</span>(self, command: str, total_timeout: float = <span class="n">0.40</span>) -&gt; str:
+    <span class="s">&quot;&quot;&quot;Send an ASCII command and gather the short reply.&quot;&quot;&quot;</span>
+    <span class="k">with</span> self.lock:
+        ser = self._require()
+        ser.reset_input_buffer()
+        ser.write(command.encode(<span class="s">&quot;ascii&quot;</span>))
+        ser.flush()
+
+        deadline = time.monotonic() + total_timeout
+        data = bytearray()
+        last_rx = <span class="k">None</span>
+        <span class="k">while</span> time.monotonic() &lt; deadline:
+            waiting = ser.in_waiting
+            <span class="k">if</span> waiting:
+                data.extend(ser.read(waiting))
+                last_rx = time.monotonic()
+            <span class="k">elif</span> data <span class="k">and</span> last_rx <span class="k">is</span> <span class="k">not</span> <span class="k">None</span> <span class="k">and</span> time.monotonic() - last_rx &gt; <span class="n">0.035</span>:
+                <span class="k">break</span>
+            <span class="k">else</span>:
+                time.sleep(<span class="n">0.005</span>)
+
+        text = data.decode(<span class="s">&quot;ascii&quot;</span>, errors=<span class="s">&quot;replace&quot;</span>).strip()
+        <span class="k">if</span> <span class="k">not</span> text:
+            <span class="k">raise</span> TimeoutError(<span class="s">f&quot;</span><span class="s">No response to </span>{command!r}<span class="s">&quot;</span>)
+        <span class="k">return</span> text
+
+<span class="c"># …</span>
+
+@staticmethod
+<span class="k">def</span> <span class="f">_fmt_pos</span>(units: int) -&gt; str:
+    <span class="k">return</span> <span class="s">f&quot;</span>{units:<span class="s">+010d</span>}<span class="s">&quot;</span>  <span class="c"># sign + 9 digits</span>
+
+@staticmethod
+<span class="k">def</span> <span class="f">_fmt_rate</span>(units: int) -&gt; str:
+    <span class="k">return</span> <span class="s">f&quot;</span>{units:<span class="s">+08d</span>}<span class="s">&quot;</span>  <span class="c"># sign + 7 digits</span>
+
+<span class="c"># …</span>
+
+<span class="k">def</span> <span class="f">set_rate</span>(self, axis: int, deg_s: float) -&gt; <span class="k">None</span>:
+    <span class="k">if</span> axis <span class="k">not</span> <span class="k">in</span> (<span class="n">0</span>, <span class="n">1</span>):
+        <span class="k">raise</span> ValueError(<span class="s">&quot;axis must be 0 or 1&quot;</span>)
+    self._ensure_special_mode()
+    units = self.deg_s_to_rate_units(deg_s)
+    cmd = <span class="s">f&quot;</span><span class="s">:M</span>{axis}{self._fmt_rate(units)}<span class="s">#</span><span class="s">&quot;</span>
+    self._expect_one(self._query(cmd), cmd)</code></pre></div></div>
+      </div>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-stage" aria-labelledby="t-stage" tabindex="0" hidden>
+      <h3>FASTECH Ezi-SERVO Plus-R stage drive</h3>
+      <p class="kicker">Ver6 binary frames over RS-485 · <code>EziServoV6</code>, lines 456–1242</p>
+      <div class="frame"><span class="b h"><code>AA CC</code><small>header</small></span><span class="b d"><code>ss</code><small>slave</small></span><span class="b d"><code>tt</code><small>frame type</small></span><span class="b d w"><code>…</code><small>data, 0 or more bytes</small></span><span class="b c"><code>cl</code><small>CRC low</small></span><span class="b c"><code>ch</code><small>CRC high</small></span><span class="b h"><code>AA EE</code><small>tail</small></span></div>
+      <p class="fcap">Between header and tail, every 0xAA byte is sent twice.</p>
+      <div class="split">
+        <div>
+          <p>The CRC is CRC-16/IBM (reflected polynomial 0xA001, initial value 0xFFFF) over the slave address, frame type and data, sent low byte first.</p>
+          <p>Replies are read by <code>_read_unstuffed_body()</code>, a small state machine. It hunts for <code>AA CC</code>, then reads the body: <code>AA AA</code> is a literal 0xAA, <code>AA EE</code> ends the frame, <code>AA CC</code> means a new header arrived so it starts over, and any other <code>AA xx</code> is a protocol error. One 0.70 s deadline covers the whole frame.</p>
+          <p><code>_command()</code> then checks the length and CRC, that the reply came from the right slave and echoes the frame type, and that the status byte is 0. A non-zero status is reported from the manual's table, for example 0x85, "Running command failure (wrong drive state)".</p>
+          <p>The drive's axis status is a 32-bit flag word: alarm, both hardware limits, emergency stop, homing, in position, servo on, moving and more. Positions are encoder pulses, with a provisional 10,000 pulses/mm that stays editable. An absolute move carries a signed 32-bit target and an unsigned 32-bit speed, little-endian.</p>
+          <p>The everyday moves, <code>bounded_manual_move()</code> and <code>quick_manual_step()</code>, keep the target inside the GUI's travel cap, need a zero taken at the motor-side limit switch, read the drive's status fresh, and confirm the position didn't change during those checks, all under the same lock as the move itself. The raw pulse moves additionally need the drive's own software-limit parameters, written to RAM only, to read back exactly as verified. Unbounded velocity jogging is disabled: <code>jog()</code> just raises.</p>
+          <table class="mini">
+            <thead><tr><th>Frame type</th><th>Use</th></tr></thead>
+            <tbody>
+              <tr><td>0x01</td><td>Slave info</td></tr>
+              <tr><td>0x11, 0x12, 0x13</td><td>Read ROM parameter, set parameter, read parameter</td></tr>
+              <tr><td>0x2A</td><td>Servo on or off</td></tr>
+              <tr><td>0x2B, 0x2E</td><td>Reset alarm, read alarm type</td></tr>
+              <tr><td>0x31, 0x32</td><td>Stop, emergency stop</td></tr>
+              <tr><td>0x33</td><td>Move to origin</td></tr>
+              <tr><td>0x34, 0x35, 0x37</td><td>Absolute, incremental and velocity moves</td></tr>
+              <tr><td>0x40</td><td>Axis status</td></tr>
+              <tr><td>0x53, 0x55</td><td>Actual position, actual velocity</td></tr>
+              <tr><td>0x56</td><td>Clear position</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div><p class="cttl">Building a frame</p><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 463–637, excerpt</span><button type="button" class="copy" data-for="c4">Copy</button></div><pre tabindex="0"><code id="c4"><span class="k">def</span> <span class="f">crc16_ibm</span>(data: bytes) -&gt; int:
+    <span class="s">&quot;&quot;&quot;CRC-16/IBM reflected polynomial 0xA001, initial value 0xFFFF.&quot;&quot;&quot;</span>
+    crc = <span class="n">0xFFFF</span>
+    <span class="k">for</span> byte <span class="k">in</span> data:
+        crc ^= byte
+        <span class="k">for</span> _ <span class="k">in</span> range(<span class="n">8</span>):
+            <span class="k">if</span> crc &amp; <span class="n">1</span>:
+                crc = (crc &gt;&gt; <span class="n">1</span>) ^ <span class="n">0xA001</span>
+            <span class="k">else</span>:
+                crc &gt;&gt;= <span class="n">1</span>
+    <span class="k">return</span> crc &amp; <span class="n">0xFFFF</span>
+
+
+<span class="k">def</span> <span class="f">stuff_aa</span>(data: bytes) -&gt; bytes:
+    out = bytearray()
+    <span class="k">for</span> byte <span class="k">in</span> data:
+        out.append(byte)
+        <span class="k">if</span> byte == <span class="n">0xAA</span>:
+            out.append(<span class="n">0xAA</span>)
+    <span class="k">return</span> bytes(out)
+
+
+<span class="k">class</span> <span class="f">EziServoV6</span>:
+    <span class="s">&quot;&quot;&quot;FASTECH Ezi-SERVO Plus-R Ver6 serial/RS-485 driver.&quot;&quot;&quot;</span>
+
+    HEADER = <span class="s">b&quot;\xAA\xCC&quot;</span>
+    TAIL = <span class="s">b&quot;\xAA\xEE&quot;</span>
+
+    <span class="c"># … frame types, status and alarm tables, connect()</span>
+
+    <span class="k">def</span> <span class="f">_build_frame</span>(self, frame_type: int, data: bytes = <span class="s">b&quot;&quot;</span>) -&gt; bytes:
+        raw = bytes([self.slave, frame_type]) + data
+        crc = crc16_ibm(raw)
+        body = raw + struct.pack(<span class="s">&quot;&lt;H&quot;</span>, crc)  <span class="c"># CRC low byte, then high byte</span>
+        <span class="k">return</span> self.HEADER + stuff_aa(body) + self.TAIL</code></pre></div><p class="cttl">Reading a frame</p><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 647–684</span><button type="button" class="copy" data-for="c5">Copy</button></div><pre tabindex="0"><code id="c5"><span class="k">def</span> <span class="f">_read_unstuffed_body</span>(self, timeout: float = <span class="n">0.70</span>) -&gt; bytes:
+    <span class="s">&quot;&quot;&quot;Read one AA CC ... AA EE frame without false tail matches in stuffed data.&quot;&quot;&quot;</span>
+    deadline = time.monotonic() + timeout
+
+    <span class="c"># Find header AA CC.</span>
+    state = <span class="n">0</span>
+    <span class="k">while</span> time.monotonic() &lt; deadline:
+        b = self._read_byte_until(deadline)
+        <span class="k">if</span> state == <span class="n">0</span>:
+            state = <span class="n">1</span> <span class="k">if</span> b == <span class="n">0xAA</span> <span class="k">else</span> <span class="n">0</span>
+        <span class="k">else</span>:
+            <span class="k">if</span> b == <span class="n">0xCC</span>:
+                <span class="k">break</span>
+            state = <span class="n">1</span> <span class="k">if</span> b == <span class="n">0xAA</span> <span class="k">else</span> <span class="n">0</span>
+    <span class="k">else</span>:
+        <span class="k">raise</span> TimeoutError(<span class="s">&quot;FASTECH response header not found&quot;</span>)
+
+    body = bytearray()
+    <span class="k">while</span> time.monotonic() &lt; deadline:
+        b = self._read_byte_until(deadline)
+        <span class="k">if</span> b != <span class="n">0xAA</span>:
+            body.append(b)
+            <span class="k">continue</span>
+
+        nxt = self._read_byte_until(deadline)
+        <span class="k">if</span> nxt == <span class="n">0xAA</span>:
+            body.append(<span class="n">0xAA</span>)  <span class="c"># stuffed literal 0xAA</span>
+        <span class="k">elif</span> nxt == <span class="n">0xEE</span>:
+            <span class="k">return</span> bytes(body)
+        <span class="k">elif</span> nxt == <span class="n">0xCC</span>:
+            <span class="c"># A fresh header appeared. Recover by starting a new body.</span>
+            body.clear()
+        <span class="k">else</span>:
+            <span class="k">raise</span> FastechProtocolError(
+                <span class="s">f&quot;</span><span class="s">Invalid FASTECH escape sequence AA </span>{nxt:<span class="s">02X</span>}<span class="s">&quot;</span>
+            )
+
+    <span class="k">raise</span> TimeoutError(<span class="s">&quot;FASTECH response tail not found&quot;</span>)</code></pre></div></div>
+      </div>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-incl" aria-labelledby="t-incl" tabindex="0" hidden>
+      <h3>DigiPas DWL4500XY inclinometer</h3>
+      <p class="kicker">12-byte dual-axis stream · 115,200 baud · <code>DigiPasDWL4500XY</code>, lines 1243–1499</p>
+      <div class="frame"><span class="b h"><code>61 22</code><small>header</small></span><span class="b d w"><code>yy yy yy</code><small>Y angle, LE</small></span><span class="b d w"><code>xx xx xx</code><small>X angle, LE</small></span><span class="b d"><code>·· ··</code><small>not decoded</small></span><span class="b c"><code>cl</code><small>CRC low</small></span><span class="b c"><code>ch</code><small>CRC high</small></span></div>
+      <p class="fcap">Twelve bytes per frame. LE means little-endian.</p>
+      <div class="split">
+        <div>
+          <p>On connect the driver sends two 12-byte commands: <code>06 24 00…</code> to initialize the sensor, then <code>06 01 02 AA 00…</code> to select Dual Axis Mode. The sensor then streams frames on its own.</p>
+          <p>Each angle is a 24-bit count, and degrees = (raw − 3,000,000) / 100,000, so one count is 0.00001°. The CRC is the same <code>crc16_ibm()</code> the stage uses, over the first 10 bytes, low byte first.</p>
+          <p>The <code>digipas-reader</code> thread reads up to 256 bytes at a time. <code>_extract_frames()</code> finds the header and checks the CRC; on a bad frame it counts a CRC error and slides forward one byte to resynchronize. A lone 0x61 at the end of the buffer is kept for the next read.</p>
+          <p><code>latest_snapshot()</code> returns a copy of the newest reading with its age, the CRC error count, any reader error, and the frame rate measured over the last 100 frames. The control loops reject readings older than 1.5 s. The display refreshes every 500 ms to match the sensor's roughly 2 Hz response, rather than implying each faster frame is a new measurement.</p>
+        </div>
+        <div><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 1281–1338, excerpt</span><button type="button" class="copy" data-for="c6">Copy</button></div><pre tabindex="0"><code id="c6">@staticmethod
+<span class="k">def</span> <span class="f">_validate_frame</span>(frame: bytes) -&gt; bool:
+    <span class="k">if</span> len(frame) != <span class="n">12</span> <span class="k">or</span> frame[:<span class="n">2</span>] != DigiPasDWL4500XY.DUAL_HEADER:
+        <span class="k">return</span> <span class="k">False</span>
+    calc = crc16_ibm(frame[:<span class="n">10</span>])
+    <span class="c"># Live DWL4500XY frames use the same low-byte-first CRC16/IBM byte</span>
+    <span class="c"># order observed on the user&#x27;s sensor stream (Byte 10 low, Byte 11 high).</span>
+    received = frame[<span class="n">10</span>] | (frame[<span class="n">11</span>] &lt;&lt; <span class="n">8</span>)
+    <span class="k">return</span> calc == received
+
+@staticmethod
+<span class="k">def</span> <span class="f">_decode_frame</span>(frame: bytes) -&gt; tuple[float, float]:
+    <span class="k">if</span> <span class="k">not</span> DigiPasDWL4500XY._validate_frame(frame):
+        <span class="k">raise</span> ValueError(<span class="s">&quot;Invalid DWL4500XY dual-axis frame&quot;</span>)
+    raw_y = frame[<span class="n">2</span>] | (frame[<span class="n">3</span>] &lt;&lt; <span class="n">8</span>) | (frame[<span class="n">4</span>] &lt;&lt; <span class="n">16</span>)
+    raw_x = frame[<span class="n">5</span>] | (frame[<span class="n">6</span>] &lt;&lt; <span class="n">8</span>) | (frame[<span class="n">7</span>] &lt;&lt; <span class="n">16</span>)
+    y_deg = (raw_y - <span class="n">3_000_000</span>) / <span class="n">100_000.0</span>
+    x_deg = (raw_x - <span class="n">3_000_000</span>) / <span class="n">100_000.0</span>
+    <span class="k">return</span> x_deg, y_deg
+
+<span class="c"># …</span>
+
+<span class="k">def</span> <span class="f">_extract_frames</span>(self, buffer: bytearray) -&gt; list[bytes]:
+    frames: list[bytes] = []
+    <span class="k">while</span> <span class="k">True</span>:
+        idx = buffer.find(self.DUAL_HEADER)
+        <span class="k">if</span> idx &lt; <span class="n">0</span>:
+            <span class="c"># Keep a possible first header byte at the very end.</span>
+            <span class="k">if</span> buffer[-<span class="n">1</span>:] == self.DUAL_HEADER[:<span class="n">1</span>]:
+                buffer[:] = buffer[-<span class="n">1</span>:]
+            <span class="k">else</span>:
+                buffer.clear()
+            <span class="k">break</span>
+        <span class="k">if</span> idx:
+            <span class="k">del</span> buffer[:idx]
+        <span class="k">if</span> len(buffer) &lt; self.FRAME_LEN:
+            <span class="k">break</span>
+        candidate = bytes(buffer[: self.FRAME_LEN])
+        <span class="k">if</span> self._validate_frame(candidate):
+            frames.append(candidate)
+            <span class="k">del</span> buffer[: self.FRAME_LEN]
+        <span class="k">else</span>:
+            self.crc_errors += <span class="n">1</span>
+            <span class="k">del</span> buffer[<span class="n">0</span>]
+    <span class="k">return</span> frames</code></pre></div></div>
+      </div>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-gnss" aria-labelledby="t-gnss" tabindex="0" hidden>
+      <h3>u-blox ZED-F9P receivers, front and rear</h3>
+      <p class="kicker">NMEA, UBX and RTCM 3 on one USB port · <code>ZEDF9P</code>, lines 1615–2041</p>
+      <div class="frames3">
+        <div><p class="flabel">NMEA</p><div class="frame"><span class="b h"><code>$</code><small>start</small></span><span class="b d w"><code>…GGA,…</code><small>sentence</small></span><span class="b c"><code>*hh</code><small>XOR checksum</small></span><span class="b h"><code>\r\n</code><small>end</small></span></div></div>
+        <div><p class="flabel">UBX</p><div class="frame"><span class="b h"><code>B5 62</code><small>sync</small></span><span class="b d"><code>cc</code><small>class</small></span><span class="b d"><code>ii</code><small>ID</small></span><span class="b d"><code>ll ll</code><small>length, LE</small></span><span class="b d w"><code>…</code><small>payload</small></span><span class="b c"><code>a b</code><small>Fletcher checksum</small></span></div></div>
+        <div><p class="flabel">RTCM 3</p><div class="frame"><span class="b h"><code>D3</code><small>preamble</small></span><span class="b d"><code>rl ll</code><small>10-bit length</small></span><span class="b d w"><code>…</code><small>message</small></span><span class="b c"><code>cc cc cc</code><small>CRC-24Q</small></span></div></div>
+      </div>
+      <p class="fcap" style="margin-top:8px">The RTCM length field is 10 bits, after 6 reserved bits.</p>
+      <div class="split">
+        <div>
+          <p><code>GNSSMixedParser.feed()</code> takes whatever bytes arrived and returns complete frames. The first byte picks the format. UBX frames are checked by rebuilding their Fletcher checksum and RTCM frames by CRC-24Q; NMEA sentences are checked against their XOR checksum by <code>_verify_nmea()</code> when stored. A UBX or RTCM frame that fails, or a byte that starts nothing, is dropped one byte at a time until the stream lines up again; a bad NMEA sentence is counted and discarded. UBX payloads over 2,048 bytes are rejected, and the buffer is cleared if it ever passes 4,096 bytes.</p>
+          <p>Messages used: NMEA GGA, RMC, GSA and GLL; UBX NAV-PVT, polled once a second so positions keep coming even with NMEA off; NAV-RELPOSNED for the moving-base baseline (north, east and down to 0.1 mm, with flags, accuracies and heading accuracy); RXM-RTCM, the front receiver's report on each correction message it receives and uses; and ACK-ACK and ACK-NAK.</p>
+          <p>Configuration uses UBX-CFG-VALSET written to the RAM layer only, so nothing is saved in the receivers. <code>configure_ram()</code> sends it and waits up to 5 s for the ACK, which the reader thread signals through an Event.</p>
+          <p>For moving-base RTK, the front receiver (the rover) is configured first so it can't miss the start of the corrections. The rear receiver (the base) is then set to output RTCM 3 messages 4072.0, 1074, 1084, 1094, 1124 and 1230. The relay callback runs on the rear receiver's reader thread: it keeps only those types and writes each frame straight to the front receiver, counting them by type. Heading is atan2(east, north) of the RELPOSNED baseline.</p>
+          <p>Without RTK, <code>standalone_horizontal_vector()</code> estimates the rear-to-front vector from two independent fixes, using the WGS-84 meridian and prime-vertical radii at the mean latitude, and labels the result as an uncorrected estimate.</p>
+        </div>
+        <div><p class="cttl">Splitting the mixed stream</p><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 1535–1586</span><button type="button" class="copy" data-for="c7">Copy</button></div><pre tabindex="0"><code id="c7"><span class="k">class</span> <span class="f">GNSSMixedParser</span>:
+    <span class="s">&quot;&quot;&quot;Accept interleaved NMEA, UBX and RTCM3 from a single USB receiver.&quot;&quot;&quot;</span>
+    <span class="k">def</span> <span class="f">__init__</span>(self):
+        self.buf = bytearray()
+
+    <span class="k">def</span> <span class="f">feed</span>(self, chunk: bytes) -&gt; list:
+        self.buf.extend(chunk)
+        frames = []
+        <span class="k">while</span> self.buf:
+            first = self.buf[<span class="n">0</span>]
+            <span class="k">if</span> first == <span class="n">0x24</span>:  <span class="c"># NMEA $...\r\n</span>
+                end = self.buf.find(<span class="s">b&quot;\n&quot;</span>)
+                <span class="k">if</span> end &lt; <span class="n">0</span>:
+                    <span class="k">if</span> len(self.buf) &gt; <span class="n">512</span>:
+                        <span class="k">del</span> self.buf[<span class="n">0</span>]
+                    <span class="k">break</span>
+                frames.append((<span class="s">&quot;NMEA&quot;</span>, bytes(self.buf[:end+<span class="n">1</span>])))
+                <span class="k">del</span> self.buf[:end+<span class="n">1</span>]
+                <span class="k">continue</span>
+            <span class="k">if</span> first == <span class="n">0xB5</span>:
+                <span class="k">if</span> len(self.buf) &lt; <span class="n">2</span>: <span class="k">break</span>
+                <span class="k">if</span> self.buf[<span class="n">1</span>] != <span class="n">0x62</span>:
+                    <span class="k">del</span> self.buf[<span class="n">0</span>]; <span class="k">continue</span>
+                <span class="k">if</span> len(self.buf) &lt; <span class="n">6</span>: <span class="k">break</span>
+                size = int.from_bytes(self.buf[<span class="n">4</span>:<span class="n">6</span>], <span class="s">&quot;little&quot;</span>)
+                <span class="k">if</span> size &gt; <span class="n">2048</span>:
+                    <span class="k">del</span> self.buf[<span class="n">0</span>]; <span class="k">continue</span>
+                end = size + <span class="n">8</span>
+                <span class="k">if</span> len(self.buf) &lt; end: <span class="k">break</span>
+                pkt = bytes(self.buf[:end])
+                <span class="k">if</span> ubx_packet(pkt[<span class="n">2</span>], pkt[<span class="n">3</span>], pkt[<span class="n">6</span>:-<span class="n">2</span>]) == pkt:
+                    frames.append((<span class="s">&quot;UBX&quot;</span>, pkt))
+                    <span class="k">del</span> self.buf[:end]
+                <span class="k">else</span>:
+                    <span class="k">del</span> self.buf[<span class="n">0</span>]
+                <span class="k">continue</span>
+            <span class="k">if</span> first == <span class="n">0xD3</span>:
+                <span class="k">if</span> len(self.buf) &lt; <span class="n">3</span>: <span class="k">break</span>
+                size = ((self.buf[<span class="n">1</span>] &amp; <span class="n">0x3</span>) &lt;&lt; <span class="n">8</span>) | self.buf[<span class="n">2</span>]
+                end = <span class="n">3</span> + size + <span class="n">3</span>
+                <span class="k">if</span> len(self.buf) &lt; end: <span class="k">break</span>
+                pkt = bytes(self.buf[:end])
+                <span class="k">if</span> crc24q(pkt[:-<span class="n">3</span>]) == int.from_bytes(pkt[-<span class="n">3</span>:], <span class="s">&quot;big&quot;</span>):
+                    frames.append((<span class="s">&quot;RTCM&quot;</span>, pkt))
+                    <span class="k">del</span> self.buf[:end]
+                <span class="k">else</span>:
+                    <span class="k">del</span> self.buf[<span class="n">0</span>]
+                <span class="k">continue</span>
+            <span class="k">del</span> self.buf[<span class="n">0</span>]
+        <span class="k">if</span> len(self.buf) &gt; <span class="n">4096</span>:
+            self.buf.clear()
+        <span class="k">return</span> frames</code></pre></div><p class="cttl">Relaying corrections, rear to front</p><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 4248–4259</span><button type="button" class="copy" data-for="c8">Copy</button></div><pre tabindex="0"><code id="c8"><span class="k">def</span> <span class="f">forward</span>(packet):
+    <span class="k">if</span> <span class="k">not</span> self.gps.connected:
+        <span class="k">return</span>
+    kind = rtcm_type(packet)
+    <span class="k">if</span> kind <span class="k">not</span> <span class="k">in</span> {<span class="n">4072</span>, <span class="n">1074</span>, <span class="n">1084</span>, <span class="n">1094</span>, <span class="n">1124</span>, <span class="n">1230</span>}:
+        <span class="k">return</span>
+    self.gps._send(packet)
+    <span class="k">with</span> self.rtcm_bridge_lock:
+        self.rtcm_forwarded += <span class="n">1</span>
+        self.rtcm_forwarded_by_type[kind] = self.rtcm_forwarded_by_type.get(kind,<span class="n">0</span>)+<span class="n">1</span>
+        self.rtcm_forward_last = time.monotonic()
+self.gps_rear.rtcm_callback = forward</code></pre></div></div>
+      </div>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-laser" aria-labelledby="t-laser" tabindex="0" hidden>
+      <h3>Agiltron 1550 nm laser</h3>
+      <p class="kicker">UART V1.2 packets · 115,200 baud, 8N1 · <code>agiltron_laser.py</code></p>
+      <div class="frames2">
+        <div><p class="flabel">Request</p><div class="frame"><span class="b h"><code>55 AA</code><small>header</small></span><span class="b d"><code>ii ii ii ii</code><small>frame ID, BE</small></span><span class="b d"><code>cc</code><small>command</small></span><span class="b d"><code>nn</code><small>length</small></span><span class="b d w"><code>…</code><small>data</small></span><span class="b c"><code>ss</code><small>checksum</small></span></div></div>
+        <div><p class="flabel">Reply</p><div class="frame"><span class="b h"><code>AA 55</code><small>header</small></span><span class="b d"><code>ii ii ii ii</code><small>frame ID, BE</small></span><span class="b d"><code>cc</code><small>command</small></span><span class="b d"><code>nn</code><small>length</small></span><span class="b d w"><code>…</code><small>data</small></span><span class="b c"><code>ss</code><small>checksum</small></span></div></div>
+      </div>
+      <p class="fcap" style="margin-top:8px">BE means big-endian.</p>
+      <div class="split">
+        <div>
+          <p>The checksum is the two's complement of the sum of every byte after the header, so those bytes and the checksum add up to zero modulo 256. The vendor's example for command 0x1F with frame ID 0x6F is <code>55 AA 00 00 00 6F 1F 00 72</code>.</p>
+          <p><code>_exchange()</code> holds the lock, clears the input buffer, sends the packet and scans incoming bytes for <code>AA 55</code> for up to 1.2 s. <code>parse_reply()</code> checks the frame ID, command, length and checksum; a frame that fails is skipped and scanning continues. The timeout error says outright that it is not an emission indication.</p>
+          <p>Set commands must be echoed back exactly or the driver raises. The pump command uses the vendor's inverted encoding, <code>00 00</code> for on and <code>00 01</code> for off, and is always followed by a status read. Power setpoints are in 0.1 dBm units, big-endian. The module's docstring states its limits: it is not a safety interlock, and its state is not proof that emission is on or off.</p>
+          <table class="mini">
+            <thead><tr><th>Command</th><th>Use</th></tr></thead>
+            <tbody>
+              <tr><td>0x1F</td><td>Read serial number</td></tr>
+              <tr><td>0x2F</td><td>Status: 24 bytes of temperatures, currents, input and output power, and a warning word (0x80 alarm, 0x40 pump reported on)</td></tr>
+              <tr><td>0x2E</td><td>Settings: pump modes, currents and power setpoints</td></tr>
+              <tr><td>0x20</td><td>Pump on or off</td></tr>
+              <tr><td>0x25, 0x28</td><td>Power setpoint for pump 1 or pump 2</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div><div class="codebox"><div class="cbar"><span>agiltron_laser.py, lines 24–50</span><button type="button" class="copy" data-for="c9">Copy</button></div><pre tabindex="0"><code id="c9"><span class="k">def</span> <span class="f">checksum</span>(payload: bytes) -&gt; int:
+    <span class="s">&quot;&quot;&quot;Two&#x27;s-complement of bytes after frame header.&quot;&quot;&quot;</span>
+    <span class="k">return</span> (-sum(payload)) &amp; <span class="n">0xFF</span>
+
+
+<span class="k">def</span> <span class="f">make_packet</span>(frame_id: int, cmd: int, data: bytes = <span class="s">b&quot;&quot;</span>) -&gt; bytes:
+    <span class="k">if</span> <span class="k">not</span> <span class="n">0</span> &lt;= frame_id &lt;= <span class="n">0xFFFFFFFF</span>:
+        <span class="k">raise</span> ValueError(<span class="s">&quot;Invalid four-byte laser Frame ID&quot;</span>)
+    <span class="k">if</span> <span class="k">not</span> <span class="n">0</span> &lt;= cmd &lt;= <span class="n">255</span> <span class="k">or</span> len(data) &gt; <span class="n">255</span>:
+        <span class="k">raise</span> ValueError(<span class="s">&quot;Invalid command/data&quot;</span>)
+    payload = frame_id.to_bytes(<span class="n">4</span>, <span class="s">&quot;big&quot;</span>) + bytes((cmd, len(data))) + data
+    <span class="k">return</span> <span class="s">b&quot;\x55\xAA&quot;</span> + payload + bytes((checksum(payload),))
+
+
+<span class="k">def</span> <span class="f">parse_reply</span>(frame: bytes, frame_id: int, expected_cmd: int) -&gt; bytes:
+    <span class="k">if</span> len(frame) &lt; <span class="n">9</span> <span class="k">or</span> frame[:<span class="n">2</span>] != <span class="s">b&quot;\xAA\x55&quot;</span>:
+        <span class="k">raise</span> LaserProtocolError(<span class="s">&quot;Bad reply header or short frame&quot;</span>)
+    <span class="k">if</span> int.from_bytes(frame[<span class="n">2</span>:<span class="n">6</span>], <span class="s">&quot;big&quot;</span>) != frame_id:
+        <span class="k">raise</span> LaserProtocolError(<span class="s">&quot;Laser Frame ID does not match&quot;</span>)
+    <span class="k">if</span> frame[<span class="n">6</span>] != expected_cmd:
+        <span class="k">raise</span> LaserProtocolError(<span class="s">&quot;Unexpected laser command in reply&quot;</span>)
+    length = frame[<span class="n">7</span>]
+    <span class="k">if</span> len(frame) != <span class="n">9</span> + length:
+        <span class="k">raise</span> LaserProtocolError(<span class="s">&quot;Reply length mismatch&quot;</span>)
+    <span class="k">if</span> checksum(frame[<span class="n">2</span>:-<span class="n">1</span>]) != frame[-<span class="n">1</span>]:
+        <span class="k">raise</span> LaserProtocolError(<span class="s">&quot;Laser checksum mismatch&quot;</span>)
+    <span class="k">return</span> frame[<span class="n">8</span>:-<span class="n">1</span>]</code></pre></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.math{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0 16px;font:13.5px/1.75 "JetBrains Mono",ui-monospace,monospace;color:#efe6f3;white-space:pre;overflow-x:auto}
+.math .c{color:#a593bd}
+.ord.steps li{margin-bottom:12px}
+.ord.steps b{color:var(--ink);font-weight:600}
+</style>
+<section class="band alt" id="loops">
+  <div class="wrap">
+    <h2>Leveling and pointing</h2>
+    <p>The Unified Control tab runs two guarded loops on the mount's worker thread. Before either can move anything, the operator has to tick two boxes: one confirming emission is physically inhibited, one confirming the mount-axis and inclinometer signs were calibrated. Neither loop ever sends a laser command.</p>
+
+    <div class="snip">
+      <div>
+        <h3>Leveling the transmitter</h3>
+        <p>The inclinometer's X axis is the elevation reference. The loop drives the mount's elevation axis until it reads level.</p>
+        <ul class="facts">
+          <li>Reads X tilt minus the calibrated level offset. Within ±0.10° counts as level.</li>
+          <li>Each step is −tilt ÷ sign, clamped to ±0.25°, sent as an absolute <code>goto()</code> on the elevation axis.</li>
+          <li>Waits up to 7 s for the mount to arrive within 0.06°, then 1 s for a fresh tilt sample.</li>
+          <li>Aborts if the tilt grew by more than 0.04°, the reading is over 1.5 s old, the total correction passes 3°, STOP is pressed, or 12 steps pass. It won't start if the tilt is already over 3°.</li>
+        </ul>
+      </div>
+      <div><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 2843–2870</span><button type="button" class="copy" data-for="c10">Copy</button></div><pre tabindex="0"><code id="c10"><span class="k">def</span> <span class="f">_unified_level_worker</span>(self,axis,sense,bias):
+    total=<span class="n">0.0</span>
+    <span class="k">for</span> i <span class="k">in</span> range(<span class="n">12</span>):
+        <span class="k">if</span> self.unified_stop_event.is_set():<span class="k">raise</span> RuntimeError(<span class="s">&quot;Stopped by operator&quot;</span>)
+        ds=self.digipas.latest_snapshot()
+        <span class="k">if</span> <span class="k">not</span> ds <span class="k">or</span> ds.get(<span class="s">&#x27;age&#x27;</span>,<span class="n">999</span>)&gt;<span class="n">1.5</span>:<span class="k">raise</span> RuntimeError(<span class="s">&quot;DigiPas lost or stale&quot;</span>)
+        tilt=float(ds[axis.lower()])-bias
+        <span class="k">if</span> abs(tilt)&lt;=<span class="n">0.10</span>:<span class="k">return</span> <span class="s">f&quot;</span><span class="s">Leveled </span>{axis}<span class="s"> to </span>{tilt:<span class="s">+.4f</span>}<span class="s">° after </span>{i}<span class="s"> adjustments; cross-axis remains uncontrolled</span><span class="s">&quot;</span>
+        change=clamp(-tilt/sense,-<span class="n">0.25</span>,<span class="n">0.25</span>)
+        total+=abs(change)
+        <span class="k">if</span> total&gt;<span class="n">3.0</span>:<span class="k">raise</span> RuntimeError(<span class="s">&quot;Correction travel budget 3° exceeded; inspect calibration&quot;</span>)
+        current=self.haz.get_positions()[<span class="n">1</span>]
+        self.haz.goto(<span class="n">1</span>,current+change)
+        <span class="c"># Wait for rate to approach zero; then for a new DigiPas sample.</span>
+        finish=time.monotonic()+<span class="n">7.0</span>
+        <span class="k">while</span> time.monotonic()&lt;finish:
+            <span class="k">if</span> self.unified_stop_event.is_set():<span class="k">raise</span> RuntimeError(<span class="s">&quot;Stopped by operator&quot;</span>)
+            time.sleep(<span class="n">0.20</span>)
+            pos=self.haz.get_positions()[<span class="n">1</span>]
+            <span class="k">if</span> abs(pos-(current+change))&lt;<span class="n">0.06</span>:<span class="k">break</span>
+        <span class="k">else</span>:<span class="k">raise</span> RuntimeError(<span class="s">&quot;Mount failed to reach commanded elevation step&quot;</span>)
+        time.sleep(<span class="n">1.0</span>)
+        new=self.digipas.latest_snapshot()
+        <span class="k">if</span> <span class="k">not</span> new <span class="k">or</span> new.get(<span class="s">&#x27;age&#x27;</span>,<span class="n">999</span>)&gt;<span class="n">1.5</span>:<span class="k">raise</span> RuntimeError(<span class="s">&quot;DigiPas went stale after motion&quot;</span>)
+        new_tilt=float(new[axis.lower()])-bias
+        <span class="k">if</span> abs(new_tilt)&gt;abs(tilt)+<span class="n">0.04</span>:
+            <span class="k">raise</span> RuntimeError(<span class="s">&quot;Tilt increased rather than decreased; check axis/sign calibration&quot;</span>)
+    <span class="k">raise</span> RuntimeError(<span class="s">&quot;Leveling iteration limit reached without convergence&quot;</span>)</code></pre></div></div>
+    </div>
+
+    <div class="snip">
+      <div>
+        <h3>Pointing at a coordinate</h3>
+        <p>The operator enters a target's latitude, longitude and altitude. Every iteration starts again from fresh sensor data:</p>
+        <ol class="ord steps">
+          <li><b>Gates.</b> Tilt reading under 1.5 s old, with cross-axis tilt within 1°. Front receiver position under 3 s old, with horizontal and vertical accuracy within 2 m. A carrier-FIXED RELPOSNED solution with a valid moving-base heading, heading accuracy within 1°, and a baseline length within tolerance of the configured antenna spacing.</li>
+          <li><b>Origin.</b> The front antenna's fix is moved to the transmitter's output using the antenna geometry below. The heading is refined over 4 passes, because the correction itself depends on heading.</li>
+          <li><b>Target.</b> Great-circle distance and initial bearing by the haversine formula, with R = 6,371,008.8 m. Elevation is atan2(Δaltitude − d²/2R, d), where d²/2R is the Earth's curvature over the distance d. Targets under 10 m are refused.</li>
+          <li><b>Error.</b> Azimuth error is bearing − (RTK heading + boresight offset); elevation error is target elevation − measured pitch. The loop stops when they're within 0.15° and 0.10°.</li>
+          <li><b>Move.</b> Steps are clamped to ±1.0° in azimuth and ±0.20° in elevation, with travel budgets of 10° and 3°. The mount's encoder must agree with the RTK heading within 2°, using a calibration captured earlier. Then <code>goto_both()</code>, up to 8 s to settle within 0.08°, and 0.8 s for the sensors to catch up. At most 16 steps.</li>
+        </ol>
+      </div>
+      <div><div class="codebox"><div class="cbar"><span>jetson_dual_motion_gui.py, lines 2666–2775, excerpt</span><button type="button" class="copy" data-for="c11">Copy</button></div><pre tabindex="0"><code id="c11">@staticmethod
+<span class="k">def</span> <span class="f">_unified_geodesic</span>(lat1, lon1, lat2, lon2):
+    <span class="c"># Initial great-circle bearing and spherical ground distance.</span>
+    a,b,c,d=map(math.radians,(lat1,lon1,lat2,lon2))
+    da=c-a;dl=d-b
+    hav=math.sin(da/<span class="n">2</span>)**<span class="n">2</span>+math.cos(a)*math.cos(c)*math.sin(dl/<span class="n">2</span>)**<span class="n">2</span>
+    distance=<span class="n">6371008.8</span>*<span class="n">2</span>*math.asin(min(<span class="n">1.0</span>,math.sqrt(max(<span class="n">0.0</span>,hav))))
+    bearing=(math.degrees(math.atan2(math.sin(dl)*math.cos(c),
+               math.cos(a)*math.sin(c)-math.sin(a)*math.cos(c)*math.cos(dl)))+<span class="n">360</span>)%<span class="n">360</span>
+    <span class="k">return</span> distance,bearing
+
+<span class="c"># …</span>
+
+<span class="k">def</span> <span class="f">_unified_geometry_values</span>(self, check_quality=<span class="k">False</span>):
+    <span class="c"># …</span>
+    <span class="c"># Local tangent approximation; account for Earth curvature of the beam tangent.</span>
+    drop=dist*dist/(<span class="n">2</span>*<span class="n">6371008.8</span>)
+    elev=math.degrees(math.atan2(alt-geom[<span class="s">&#x27;alt&#x27;</span>]-drop,dist))</code></pre></div></div>
+    </div>
+
+    <div class="snip">
+      <div>
+        <h3>Antenna geometry</h3>
+        <p>The front GNSS antenna sits above the transmitter's output, so when the transmitter pitches, the antennas' positions shift relative to the beam. <code>transmitter_geometry.py</code> corrects for that:</p>
+<div class="math"><span class="c">rotated_up(h, pitch, heading)</span>
+forward = −h · sin(pitch)
+north   = forward · cos(heading)
+east    = forward · sin(heading)
+up      = h · cos(pitch)
+
+<span class="c">shift_geodetic(lat, lon, north, east)</span>
+lat′ = lat + deg(north / R)
+lon′ = lon + deg(east / (R · cos lat))</div>
+        <p><code>output_plane_origin()</code> subtracts the rotated front-antenna offset from that antenna's fix to get the output's position and height. <code>corrected_planar_baseline()</code> removes the difference between the two antennas' rotated offsets from the RTK baseline; its docstring is explicit that this corrects geometry only and doesn't improve GNSS accuracy. Non-finite inputs, mounting heights over 2 m, pitches past 90° and latitudes past 89° are refused.</p>
+      </div>
+      <div><div class="codebox"><div class="cbar"><span>transmitter_geometry.py, lines 25–43</span><button type="button" class="copy" data-for="c12">Copy</button></div><pre tabindex="0"><code id="c12"><span class="k">def</span> <span class="f">rotated_up</span>(height_m: float, pitch_deg: float, heading_deg: float) -&gt; Offset:
+    <span class="k">if</span> <span class="k">not</span> all(map(math.isfinite, (height_m, pitch_deg, heading_deg))):
+        <span class="k">raise</span> ValueError(<span class="s">&#x27;Non-finite antenna geometry&#x27;</span>)
+    <span class="k">if</span> height_m &lt; <span class="n">0</span> <span class="k">or</span> height_m &gt; <span class="n">2</span> <span class="k">or</span> abs(pitch_deg) &gt; <span class="n">90</span>:
+        <span class="k">raise</span> ValueError(<span class="s">&#x27;Antenna geometry outside supported mounting envelope&#x27;</span>)
+    pitch, az = math.radians(pitch_deg), math.radians(heading_deg)
+    forward = -height_m * math.sin(pitch)
+    <span class="k">return</span> Offset(forward, forward * math.cos(az), forward * math.sin(az),
+                  height_m * math.cos(pitch))
+
+
+<span class="k">def</span> <span class="f">shift_geodetic</span>(lat_deg: float, lon_deg: float, north_m: float, east_m: float):
+    <span class="k">if</span> <span class="k">not</span> all(map(math.isfinite, (lat_deg, lon_deg, north_m, east_m))):
+        <span class="k">raise</span> ValueError(<span class="s">&#x27;Non-finite position&#x27;</span>)
+    <span class="k">if</span> abs(lat_deg)&gt;<span class="n">89.0</span>:
+        <span class="k">raise</span> ValueError(<span class="s">&#x27;Near-pole antenna coordinate requires ECEF correction&#x27;</span>)
+    lat = lat_deg + math.degrees(north_m / EARTH_RADIUS_M)
+    lon = lon_deg + math.degrees(east_m / (EARTH_RADIUS_M * math.cos(math.radians(lat_deg))))
+    <span class="k">return</span> lat, (lon+<span class="n">180</span>) % <span class="n">360</span>-<span class="n">180</span></code></pre></div></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.rules{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 44px}
+.rules li{padding-left:22px;position:relative}
+.rules li::before{content:"";position:absolute;left:0;top:9px;width:10px;height:10px;border-radius:50%;background:var(--rose)}
+.rules b{color:var(--ink);font-weight:600}
+@media(max-width:760px){.rules{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="safety">
+  <div class="wrap">
+    <h2>Safety rules written into the software</h2>
+    <p>The program drives a high-power infrared laser and moving hardware, so it is cautious by design. The laser's own key, emission button, interlock and emergency stop must stay usable; the software never bypasses them.</p>
+    <ul class="rules">
+      <li><b>No automatic emission.</b> The program never turns the laser on or raises its power by itself. Emission ON and every power change wait for the operator to confirm a warning, and power can't go above the setpoint read when the laser was connected.</li>
+      <li><b>A status reply is not proof.</b> Serial telemetry is never treated as proof that the beam is off. If a laser command fails, the window shows the optical state as unknown.</li>
+      <li><b>Hold to move.</b> Mount jog buttons move only while pressed. Releasing the button, or sliding the pointer off it, stops the axis.</li>
+      <li><b>Bounded loops.</b> Leveling and pointing check every sensor's age and quality on every step, clamp each step, cap total travel, and stop on STOP or any unexpected response.</li>
+      <li><b>Stage travel limit.</b> Stage moves stay inside a software limit, 18 mm by default and settable from 1 to 25 mm. The drive's alarm, servo, emergency-stop and limit-switch states are read fresh under the same lock as the move.</li>
+      <li><b>Careful zeroing.</b> Finding zero moves toward the limit switch in steps of 0.1 mm or less and aborts on an alarm, an emergency stop, a timeout or STOP. A fresh read then confirms the stage is really at the limit.</li>
+      <li><b>Fresh start every session.</b> Settings keep ports, speeds and calibration values only. The stage's zero and the laser's power ceiling are never saved, so each session sets them again.</li>
+      <li><b>Clean shutdown.</b> Closing the window stops the mount and the stage, then stops the RTK relay and disconnects every device.</li>
+    </ul>
+  </div>
+</section>
+
+<style>
+.gal{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;padding-bottom:12px;margin-top:20px}
+.gal figure{flex:0 0 min(88%,860px);scroll-snap-align:start;margin:0}
+.gal img{border-radius:10px;border:1px solid var(--line)}
+.gal figcaption{margin-top:10px;font-size:15px;color:var(--soft)}
+.gal figcaption b{color:var(--ink)}
+.galnav{display:flex;gap:10px;margin-top:8px}
+.galnav button{font:600 18px Inter,sans-serif;color:var(--ink);background:#3a2c42;border:0;border-radius:10px;min-width:48px;min-height:44px;padding:0 16px;cursor:pointer}
+.galnav button:hover{background:#4a3955}
+</style>
+<section class="band alt" id="screens">
+  <div class="wrap">
+    <h2>Inside the other tabs</h2>
+    <p>Each hardware tab shows live status at the top and the controls below it. Use the arrows or scroll sideways.</p>
+    <div class="gal" id="gal" tabindex="0" aria-label="GUI tab screenshots">
+      <figure><img src="media/mount.png" width="1280" height="574" alt="The iOptron HAZ31 tab: live status, Special Mode buttons, press-and-hold jog, both-axis rates with diagonal jog, and absolute go-to"><figcaption><b>Mount.</b> Jog each axis or both at once, set rates in degrees per second, and go to or sync absolute angles.</figcaption></figure>
+      <figure><img src="media/tilt.png" width="1280" height="574" alt="The DigiPas tab: live X and Y tilt, frame and error counters, and a bubble-style level view"><figcaption><b>Inclinometer.</b> Live X and Y tilt, valid-frame and CRC error counts, and a bubble-style level view.</figcaption></figure>
+      <figure><img src="media/gnss.png" width="1280" height="574" alt="The GPS Baseline Vector tab: rear-to-front baseline fields, receiver status, and moving-base RTK controls"><figcaption><b>GNSS baseline.</b> The rear-to-front baseline between the two receivers, their status, and the moving-base RTK relay controls.</figcaption></figure>
+      <figure><img src="media/laser.png" width="1280" height="574" alt="The Agiltron Laser tab: power setting, emission buttons, and a status readout that reports the optical state as unknown"><figcaption><b>Laser.</b> Power setting and emission buttons, with a status readout that never claims to know whether light is actually coming out.</figcaption></figure>
+    </div>
+    <div class="galnav"><button type="button" id="prev" aria-label="Previous screenshot">←</button><button type="button" id="next" aria-label="Next screenshot">→</button></div>
+  </div>
+</section>
+
+<style>
+.term{background:#0d0710;border:1px solid var(--line);border-radius:12px;padding:16px;margin:0;font:13px/1.6 "JetBrains Mono",ui-monospace,monospace;color:#efe6f3;overflow-x:auto;white-space:pre}
+.term .p{color:var(--rose)}
+</style>
+<section class="band" id="testing">
+  <div class="wrap">
+    <h2>Tests</h2>
+    <p>Two test files run offline, with no serial devices attached. The output on the right is from running them on this release.</p>
+    <div class="snip" style="padding-top:20px">
+      <div>
+        <h3>test_transmitter_geometry.py</h3>
+        <p>Four <code>unittest</code> cases. Level: the antenna offsets are purely vertical and the output sits 0.130 m below the front antenna. 30° pitch: the east offsets come out at −0.065 m and −0.0175 m, and a 2 m baseline is recovered exactly after correction. 90° pitch: the offset becomes fully horizontal. NaN input is rejected.</p>
+        <h3 style="margin-top:22px">laser_protocol_self_test.py</h3>
+        <p>Builds the five request packets and compares them byte for byte with the vendor's examples. Parses a sample status reply and checks the decoded temperature, input power, pump current and flags. Flips one bit of the checksum and confirms the reply is rejected. Decodes a sample settings payload.</p>
+        <h3 style="margin-top:22px">Not covered yet</h3>
+        <p>According to the README, version 25's syntax and GUI startup were checked offline and its stage guards were tested with mocks. It hasn't been run on the physical stage drive yet.</p>
+      </div>
+      <div><pre class="term" tabindex="0"><span class="p">$ python3 -m unittest -v test_transmitter_geometry</span>
+test_level (test_transmitter_geometry.TestGeometry.test_level) ... ok
+test_pitch (test_transmitter_geometry.TestGeometry.test_pitch) ... ok
+test_steep_pitch (test_transmitter_geometry.TestGeometry.test_steep_pitch) ... ok
+test_validation (test_transmitter_geometry.TestGeometry.test_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.000s
+
+OK
+<span class="p">$ python3 laser_protocol_self_test.py</span>
+PASS: UART framing, 5 vendor command examples, reply validation, status and settings decoding</pre></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.ctx{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(24px,4vw,56px);align-items:center}
+.ctx .art{width:100%;height:auto;display:block;border-radius:16px}
+.ctx dl{margin:18px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 22px}
+.ctx dt{color:var(--dusk)}
+.ctx dd{margin:0;color:var(--ink)}
+@media(max-width:820px){.ctx{grid-template-columns:minmax(0,1fr)}}
+footer{border-top:1px solid var(--line);font-size:14px;color:var(--dusk)}
+</style>
+<section class="band alt" id="project">
+  <div class="wrap ctx">
+    <svg class="art" viewBox="0 0 800 500" role="img" aria-labelledby="artT">
+      <title id="artT">Illustration: the transmitter on a tripod at night, sending a beam across a field to a tracked robot</title>
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#120a16"/><stop offset="1" stop-color="#3d2749"/></linearGradient>
+        <linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2545"/><stop offset="1" stop-color="#2a1a33"/></linearGradient>
+        <linearGradient id="near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#23152a"/><stop offset="1" stop-color="#150b19"/></linearGradient>
+        <linearGradient id="tube" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a4866"/><stop offset=".45" stop-color="#2c2033"/><stop offset="1" stop-color="#1b1220"/></linearGradient>
+        <linearGradient id="alu" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e9e3ee"/><stop offset="1" stop-color="#9a8fa6"/></linearGradient>
+        <linearGradient id="leg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a7825f"/><stop offset="1" stop-color="#6f5440"/></linearGradient>
+      </defs>
+      <rect width="800" height="500" fill="url(#sky)"/>
+      <g fill="#fff" opacity=".7">
+        <circle cx="70" cy="48" r="1.4"/><circle cx="190" cy="92" r="1"/><circle cx="300" cy="36" r="1.6"/><circle cx="420" cy="78" r="1"/><circle cx="520" cy="30" r="1.3"/><circle cx="640" cy="66" r="1.1"/><circle cx="740" cy="40" r="1.5"/><circle cx="355" cy="130" r=".9"/><circle cx="585" cy="118" r=".9"/><circle cx="110" cy="150" r=".8"/>
+      </g>
+      <circle cx="660" cy="110" r="26" fill="#efe6f3" opacity=".9"/>
+      <circle cx="670" cy="104" r="24" fill="#24162b" opacity=".55"/>
+      <path d="M0 292 C60 278 110 286 170 276 C230 266 280 284 350 274 C420 262 470 280 540 270 C610 260 680 278 800 266 L800 330 L0 330Z" fill="url(#far)"/>
+      <path d="M0 300 L20 286 L34 298 L52 280 L70 297 L96 284 L118 299 L150 289 L178 300 L640 300 L660 286 L680 299 L700 282 L724 298 L752 288 L800 296 L800 320 L0 320Z" fill="#2a1a33" opacity=".9"/>
+      <path d="M0 318 C160 306 300 322 460 312 C600 304 700 316 800 308 L800 500 L0 500Z" fill="url(#near)"/>
+      <g stroke="#ffffff" stroke-opacity=".06" stroke-width="2">
+        <path d="M400 318 L-200 500"/><path d="M400 318 L40 500"/><path d="M400 318 L260 500"/><path d="M400 318 L480 500"/><path d="M400 318 L700 500"/><path d="M400 318 L940 500"/>
+      </g>
+      <!-- beam -->
+      <path d="M262 236 L612 309" stroke="#ff8fa3" stroke-opacity=".16" stroke-width="16" stroke-linecap="round"/>
+      <path d="M262 236 L612 309" stroke="#ff8fa3" stroke-width="2.4" stroke-linecap="round"/>
+      <!-- robot -->
+      <ellipse cx="640" cy="382" rx="92" ry="11" fill="#0c060e" opacity=".75"/>
+      <rect x="560" y="330" width="160" height="34" rx="9" fill="#2c2033"/>
+      <rect x="560" y="330" width="160" height="6" rx="3" fill="#6e5b7a"/>
+      <rect x="548" y="352" width="184" height="30" rx="15" fill="#120a15"/>
+      <g fill="#3b2e44"><circle cx="566" cy="367" r="9"/><circle cx="604" cy="367" r="7"/><circle cx="640" cy="367" r="7"/><circle cx="676" cy="367" r="7"/><circle cx="714" cy="367" r="9"/></g>
+      <rect x="628" y="312" width="22" height="20" rx="3" fill="#4a3c55"/>
+      <circle cx="616" cy="306" r="22" fill="#3a2d44"/>
+      <circle cx="616" cy="306" r="16" fill="#1a1020"/>
+      <circle cx="616" cy="306" r="16" fill="#ff8fa3" opacity=".22"/>
+      <circle cx="610" cy="300" r="4" fill="#fff" opacity=".55"/>
+      <!-- tripod -->
+      <ellipse cx="160" cy="452" rx="96" ry="10" fill="#0c060e" opacity=".8"/>
+      <path d="M150 300 L78 448" stroke="url(#leg)" stroke-width="9" stroke-linecap="round"/>
+      <path d="M160 300 L166 458" stroke="url(#leg)" stroke-width="9" stroke-linecap="round"/>
+      <path d="M170 300 L240 444" stroke="url(#leg)" stroke-width="9" stroke-linecap="round"/>
+      <rect x="128" y="290" width="64" height="14" rx="4" fill="#4b3a52"/>
+      <rect x="138" y="278" width="44" height="14" rx="4" fill="url(#alu)"/>
+      <!-- mount -->
+      <rect x="146" y="222" width="30" height="58" rx="6" fill="url(#alu)"/>
+      <circle cx="161" cy="240" r="16" fill="#cfc6d8"/>
+      <circle cx="161" cy="240" r="7" fill="#7d7189"/>
+      <!-- transmitter head -->
+      <g transform="rotate(12 200 230)">
+        <rect x="118" y="212" width="150" height="38" rx="12" fill="url(#tube)"/>
+        <rect x="118" y="212" width="150" height="6" rx="3" fill="#8f7aa8" opacity=".55"/>
+        <rect x="258" y="208" width="18" height="46" rx="6" fill="#3d2f46"/>
+        <circle cx="276" cy="231" r="6" fill="#ff8fa3"/>
+      </g>
+      <!-- fiber + laser source -->
+      <path d="M150 262 C130 330 110 380 96 410 C88 426 92 436 106 438" stroke="#ffd25a" stroke-width="2.5" fill="none" opacity=".85"/>
+      <rect x="40" y="420" width="78" height="40" rx="6" fill="#2c2033"/>
+      <rect x="40" y="420" width="78" height="6" rx="3" fill="#6e5b7a"/>
+      <circle cx="104" cy="442" r="4" fill="#ff8fa3"/>
+      <!-- labels -->
+      <g font-family="Inter, sans-serif" font-size="28" fill="#ffffff">
+        <text x="96" y="172">Transmitter head</text>
+        <text x="20" y="494">Laser source</text>
+        <text x="520" y="266">Robot receiver</text>
+        <text x="318" y="222" fill="#ff8fa3">Infrared beam (invisible)</text>
+      </g>
+    </svg>
+    <div>
+      <h2>What the software aims</h2>
+      <p>The GUI runs Team 13's 1550 nm laser power transmitter, which sends an infrared beam across open ground to a receiver on a tracked robot. Field tests in November 2026 reached 300 m. Some tracking and optical details are left out of this page while a patent application is prepared.</p>
+      <dl>
+        <dt>Team</dt><dd>Team 13, University of Pennsylvania</dd>
+        <dt>Lab</dt><dd>GRASP Lab</dd>
+        <dt>Advisor</dt><dd>Prof. Pratik Chaudhari</dd>
+        <dt>Optics sponsor</dt><dd>Edmund Optics</dd>
+        <dt>Built with</dt><dd>Python 3 standard library (Tkinter and ttk, threading, concurrent.futures, struct) and pyserial, on an NVIDIA Jetson Orin NX running Ubuntu</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<footer class="band" style="padding-block:22px">
+  <div class="wrap">Team 13 · University of Pennsylvania · 2026</div>
+</footer>
+
+<script>
+{
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  const select = (tab) => {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(t));
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      select(n);
+      n.focus();
+    });
+  });
+
+  const gal = document.getElementById('gal');
+  const figs = Array.from(gal.querySelectorAll('figure'));
+  const current = () => {
+    let best = 0, gap = Infinity;
+    figs.forEach((f, i) => {
+      const d = Math.abs(f.offsetLeft - figs[0].offsetLeft - gal.scrollLeft);
+      if (d < gap) { gap = d; best = i; }
+    });
+    return best;
+  };
+  const go = (step) => {
+    const i = Math.max(0, Math.min(figs.length - 1, current() + step));
+    gal.scrollTo({ left: figs[i].offsetLeft - figs[0].offsetLeft });
+  };
+  document.getElementById('prev').addEventListener('click', () => go(-1));
+  document.getElementById('next').addEventListener('click', () => go(1));
+  gal.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+  });
+
+  document.querySelectorAll('.copy').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const text = document.getElementById(btn.dataset.for).textContent;
+      try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+      catch (err) { btn.textContent = 'Select to copy'; }
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+    });
+  });
+}
+</script>
+</body>
+</html>

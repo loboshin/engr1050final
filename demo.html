@@ -3,16 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Team Hover: Final demo</title>
+  <title>Laser Transmitter Motion Control: Final demo</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a></p>
+<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a> | <a href="code.html">Code walkthrough</a></p>
 
 <h1>Final demo</h1>
 
-<p>When the program starts, the Pico reads the arm's angle about 20 times a second and sets the fan's power in proportion to how far the arm is from 45 degrees. Success looks like the arm rising on its own and staying near 45 degrees with nobody touching it.</p>
+<p>The demo drives the transmitter from the program's window, with the laser off. First we jog the mount with the press-and-hold buttons: each axis moves while its button is held and stops the moment we let go. Then we point the transmitter at a target's coordinates from the Unified Control tab.</p>
+
+<p>Next we tilt the transmitter by about a degree, tick the two safety confirmations and press LEVEL TRANSMITTER. The program brings the tilt back within ±0.10° on its own in a few steps. On a second run we press STOP BOTH HAZ31 AXES partway through, and the mount stops.</p>
 
 <!-- To add a video, upload the .mp4 to the media folder and put its name in src.
      Or upload it to YouTube as Unlisted, click Share, then Embed, and paste that code here instead. -->

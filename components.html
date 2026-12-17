@@ -3,27 +3,128 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Team Hover: Components</title>
+  <title>Laser Transmitter Motion Control: Components</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a></p>
+<p><a href="index.html">Overview</a> | <a href="components.html">Components</a> | <a href="demo.html">Final demo</a> | <a href="code.html">Code walkthrough</a></p>
 
 <h1>Components</h1>
 
-<h2>Potentiometer angle sensor</h2>
+<p>The program has one driver class per device and a Tkinter window that calls them from worker threads. Each component below has worked on the real hardware from this program. The <a href="code.html">code walkthrough</a> goes through every driver in detail.</p>
 
-<p>A potentiometer at the pivot measures the arm's angle. The Pico reads it on pin GP26 as a number from 0 to 65535. We recorded the reading with the arm at 0 and at 90 degrees, and convert between the two. To test it, we held the arm at -60, 0, and 60 degrees and checked the angle printed in Thonny.</p>
+<h2>Two-axis mount</h2>
 
-<img src="media/pot-mount.jpg" alt="The stand clamped under a lab bench with the arm hanging free." width="300">
-<img src="media/pot-wire-signal.jpg" alt="A jumper from the potentiometer's center pin to GP26." width="300">
+<p>An iOptron HAZ31 mount turns the transmitter left and right (azimuth) and up and down (elevation). The program talks to its hand controller over USB with iOptron's Special Mode text commands. Angles are whole numbers of hundredths of an arcsecond, 360,000 per degree, so jogging axis 0 at +0.25°/s sends <code>:M0+0090000#</code>. The jog buttons move the mount only while they're held down: releasing the button, or sliding the pointer off it, sets that axis's rate back to zero.</p>
 
-<h2>Transistor switch</h2>
+<p class="src">From <code>jetson_dual_motion_gui.py</code>, lines 4642–4658</p>
+<pre><code>def _bind_haz_jog(self, button: ttk.Button, axis: int, sign: int) -&gt; None:
+    def press(_event):
+        try:
+            speed = abs(float(self.haz_jog_speed.get()))
+            if speed &lt;= 0:
+                raise ValueError(&quot;Jog speed must be &gt; 0&quot;)
+        except Exception as exc:
+            self._log(f&quot;HAZ jog input error: {exc}&quot;)
+            return
+        self._haz_action(f&quot;HAZ axis {axis} jog&quot;, self.haz.set_rate, None, axis, sign * speed)
 
-<p>The motor needs more current than a Pico pin can supply, so a transistor switches it on and off for the Pico. We tested the transistor on an LED first: the LED blinks once a second, driven only through the transistor.</p>
+    def release(_event):
+        self._haz_action(f&quot;HAZ axis {axis} stop&quot;, self.haz.stop_axis, None, axis)
 
-<img src="media/transistor-step3-led.jpg" alt="The transistor test circuit, with the LED between the emitter and the negative rail." width="400">
+    button.bind(&quot;&lt;ButtonPress-1&gt;&quot;, press)
+    button.bind(&quot;&lt;ButtonRelease-1&gt;&quot;, release)
+    button.bind(&quot;&lt;Leave&gt;&quot;, release)</code></pre>
+
+<img src="media/mount.png" alt="The mount tab: live status, Special Mode buttons, press-and-hold jog buttons, both-axis rates and absolute go-to." width="680">
+<!-- Add a video here: hold a jog button and film the mount moving, then let go. -->
+
+<h2>Tilt sensor and automatic leveling</h2>
+
+<p>A DigiPas DWL4500XY inclinometer on the transmitter streams 12-byte frames over RS-422. A background thread checks each frame's CRC, converts the raw counts to degrees, and keeps the newest reading. One count is 0.00001°.</p>
+
+<p>Automatic leveling uses that reading as feedback. It moves the mount's elevation axis in steps of at most 0.25° until the tilt is within ±0.10°, and gives up if the reading goes stale, the tilt gets worse, the total correction passes 3°, or 12 steps pass.</p>
+
+<p class="src">From <code>jetson_dual_motion_gui.py</code>, lines 1291–1299</p>
+<pre><code>@staticmethod
+def _decode_frame(frame: bytes) -&gt; tuple[float, float]:
+    if not DigiPasDWL4500XY._validate_frame(frame):
+        raise ValueError(&quot;Invalid DWL4500XY dual-axis frame&quot;)
+    raw_y = frame[2] | (frame[3] &lt;&lt; 8) | (frame[4] &lt;&lt; 16)
+    raw_x = frame[5] | (frame[6] &lt;&lt; 8) | (frame[7] &lt;&lt; 16)
+    y_deg = (raw_y - 3_000_000) / 100_000.0
+    x_deg = (raw_x - 3_000_000) / 100_000.0
+    return x_deg, y_deg</code></pre>
+
+<img src="media/tilt.png" alt="The tilt sensor tab: live X and Y tilt, frame and error counters, and a bubble-style level view." width="680">
+<!-- Add a video here: tilt the sensor by hand and film the readout and level view changing. -->
+
+<h2>RTK GNSS heading and pointing at coordinates</h2>
+
+<p>Two u-blox ZED-F9P receivers, front and rear, give the transmitter's position and heading. The rear receiver works as a moving base and sends RTCM 3 correction messages. The program relays them to the front receiver, which then reports the vector from the rear antenna to the front one. The heading is atan2(east, north) of that vector. Each receiver's USB stream mixes NMEA text, UBX binary and RTCM 3 messages, so a parser splits them apart and checks each one's checksum.</p>
+
+<p>With an RTK FIXED heading, the Unified Control tab can point the transmitter at a target's latitude, longitude and altitude. It works out the bearing and elevation to the target, moves the mount in small, checked steps, and stops once it's within 0.15° in azimuth and 0.10° in elevation.</p>
+
+<p>The relay runs on the rear receiver's reader thread. It keeps only the correction messages the front receiver needs and writes each one straight through:</p>
+
+<p class="src">From <code>jetson_dual_motion_gui.py</code>, lines 4248–4259</p>
+<pre><code>def forward(packet):
+    if not self.gps.connected:
+        return
+    kind = rtcm_type(packet)
+    if kind not in {4072, 1074, 1084, 1094, 1124, 1230}:
+        return
+    self.gps._send(packet)
+    with self.rtcm_bridge_lock:
+        self.rtcm_forwarded += 1
+        self.rtcm_forwarded_by_type[kind] = self.rtcm_forwarded_by_type.get(kind,0)+1
+        self.rtcm_forward_last = time.monotonic()
+self.gps_rear.rtcm_callback = forward</code></pre>
+
+<img src="media/gnss.png" alt="The GNSS baseline tab: rear-to-front baseline fields, receiver status, and moving-base RTK relay controls." width="680">
+<!-- Add a photo or video here: this tab showing RTK FIXED outdoors. -->
+
+<h2>Laser interface</h2>
+
+<p>The program reads an Agiltron 1550 nm laser's status and settings over a USB serial link, using the vendor's packet format: a 55 AA header, a frame ID, the command, the data length, the data and a checksum. It changes power or turns emission on only after the operator confirms a warning, never on its own. It never treats a status reply as proof that the beam is off; if a laser command fails, the window shows the optical state as unknown.</p>
+
+<p class="src">From <code>agiltron_laser.py</code>, lines 24–35</p>
+<pre><code>def checksum(payload: bytes) -&gt; int:
+    &quot;&quot;&quot;Two&#x27;s-complement of bytes after frame header.&quot;&quot;&quot;
+    return (-sum(payload)) &amp; 0xFF
+
+
+def make_packet(frame_id: int, cmd: int, data: bytes = b&quot;&quot;) -&gt; bytes:
+    if not 0 &lt;= frame_id &lt;= 0xFFFFFFFF:
+        raise ValueError(&quot;Invalid four-byte laser Frame ID&quot;)
+    if not 0 &lt;= cmd &lt;= 255 or len(data) &gt; 255:
+        raise ValueError(&quot;Invalid command/data&quot;)
+    payload = frame_id.to_bytes(4, &quot;big&quot;) + bytes((cmd, len(data))) + data
+    return b&quot;\x55\xAA&quot; + payload + bytes((checksum(payload),))</code></pre>
+
+<img src="media/laser.png" alt="The laser tab: power setting, emission buttons, and a status readout that reports the optical state as unknown." width="680">
+<!-- Add a video here: a screen recording of reading the laser's status, with emission off. -->
+
+<h2>The control window</h2>
+
+<p>One Tkinter window with seven tabs. Every device has its own single-worker thread, so a slow or unplugged device can't freeze the window or hold up the others. When a job finishes, its result goes on a queue that the window empties every 100 ms. The Unified Control tab combines the devices: connect, level, point, and STOP BOTH HAZ31 AXES, which ends the leveling or pointing loop and stops the mount.</p>
+
+<p class="src">From <code>jetson_dual_motion_gui.py</code>, lines 3840–3851</p>
+<pre><code>def _submit(self, executor, label: str, func: Callable, callback: Optional[Callable] = None, *args):
+    future = executor.submit(func, *args)
+
+    def done(f):
+        try:
+            result = f.result()
+            self.uiq.put((&quot;ok&quot;, label, result, callback))
+        except Exception as exc:
+            self.uiq.put((&quot;err&quot;, label, exc, callback))
+
+    future.add_done_callback(done)
+    return future</code></pre>
+
+<!-- Add a video here: a screen recording of the window while the devices connect. -->
 
 </body>
 </html>

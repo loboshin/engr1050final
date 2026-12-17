@@ -10,3 +10,20 @@ img, video {
   max-width: 100%;
   height: auto;
 }
+
+pre {
+  overflow-x: auto;
+  background: #f4f4f4;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.src, .caption {
+  color: #555;
+  font-size: 14px;
+}
+
+.src {
+  margin-bottom: 4px;
+}
