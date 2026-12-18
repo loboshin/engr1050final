@@ -18,6 +18,9 @@
 
 <p>An iOptron HAZ31 mount turns the transmitter left and right (azimuth) and up and down (elevation). The program talks to its hand controller over USB with iOptron's Special Mode text commands. Angles are whole numbers of hundredths of an arcsecond, 360,000 per degree, so jogging axis 0 at +0.25°/s sends <code>:M0+0090000#</code>. The jog buttons move the mount only while they're held down: releasing the button, or sliding the pointer off it, sets that axis's rate back to zero.</p>
 
+<img src="media/mount-photo.jpg" alt="The HAZ31 mount head on a green tribrach on top of the yellow surveying tripod, with the rail across the top." width="340">
+<p class="caption">The HAZ31 mount between the rail and the tripod.</p>
+
 <p class="src">From <code>jetson_dual_motion_gui.py</code>, lines 4642–4658</p>
 <pre><code>def _bind_haz_jog(self, button: ttk.Button, axis: int, sign: int) -&gt; None:
     def press(_event):
@@ -46,6 +49,9 @@
 
 <p>Automatic leveling uses that reading as feedback. It moves the mount's elevation axis in steps of at most 0.25° until the tilt is within ±0.10°, and gives up if the reading goes stale, the tilt gets worse, the total correction passes 3°, or 12 steps pass.</p>
 
+<img src="media/tilt-sensor-photo.jpg" alt="The DigiPas DWL4500XY tilt sensor mounted on the rail, with its red power light on." width="310">
+<p class="caption">The tilt sensor on the rail.</p>
+
 <p class="src">From <code>jetson_dual_motion_gui.py</code>, lines 1291–1299</p>
 <pre><code>@staticmethod
 def _decode_frame(frame: bytes) -&gt; tuple[float, float]:
@@ -65,6 +71,9 @@ def _decode_frame(frame: bytes) -&gt; tuple[float, float]:
 <p>Two u-blox ZED-F9P receivers, front and rear, give the transmitter's position and heading. The rear receiver works as a moving base and sends RTCM 3 correction messages. The program relays them to the front receiver, which then reports the vector from the rear antenna to the front one. The heading is atan2(east, north) of that vector. Each receiver's USB stream mixes NMEA text, UBX binary and RTCM 3 messages, so a parser splits them apart and checks each one's checksum.</p>
 
 <p>With an RTK FIXED heading, the Unified Control tab can point the transmitter at a target's latitude, longitude and altitude. It works out the bearing and elevation to the target, moves the mount in small, checked steps, and stops once it's within 0.15° in azimuth and 0.10° in elevation.</p>
+
+<img src="media/night-setup.jpg" alt="The transmitter set up outdoors at night, with a GNSS antenna on a round plate at each end of the rail." width="680">
+<p class="caption">The two GNSS antennas at the ends of the rail, with the transmitter set up outdoors at night.</p>
 
 <p>The relay runs on the rear receiver's reader thread. It keeps only the correction messages the front receiver needs and writes each one straight through:</p>
 
